@@ -99,6 +99,24 @@ test("Gebühr: ohne Maße wird nur das Gewicht geprüft", () => {
   assert.equal(detectCases(d).filter((x) => x.type === "fee").length, 1);
 });
 
+test("Gebühr pro Bestellung: Ausreißer über dem üblichen Satz werden ein Fall", () => {
+  const rows = [];
+  for (let i = 0; i < 6; i++) rows.push({ day: "2026-12-0" + (i + 1), order_id: "407-" + i, sku: "VF-1", mp: "IT", qty: 1, fee_unit: 3.76, currency: "EUR" });
+  rows.push({ day: "2026-12-08", order_id: "407-X", sku: "VF-1", mp: "IT", qty: 2, fee_unit: 6.95, currency: "EUR" });
+  rows.push({ day: "2026-12-09", order_id: "407-Y", sku: "VF-1", mp: "IT", qty: 1, fee_unit: 3.79, currency: "EUR" }); // innerhalb Toleranz
+  const c = detectCases(base({ orderFees: rows })).filter((x) => x.type === "feeorder");
+  assert.equal(c.length, 1);
+  assert.equal(c[0].details.usual_fee, 3.76);
+  assert.deepEqual(c[0].details.orders.map((o) => o.order_id), ["407-X"]);
+  assert.equal(c[0].amount_eur, 6.38);
+  assert.match(claimText(c[0]), /407-X .*charged 6.95 EUR/);
+});
+
+test("Gebühr pro Bestellung: zu wenige Bestellungen im Monat ergeben keinen Fall", () => {
+  const rows = [{ day: "2026-12-01", order_id: "a", sku: "VF-1", mp: "IT", qty: 1, fee_unit: 3.76 }, { day: "2026-12-02", order_id: "b", sku: "VF-1", mp: "IT", qty: 1, fee_unit: 6.95 }];
+  assert.equal(detectCases(base({ orderFees: rows })).length, 0);
+});
+
 test("Mindestbetrag: kleine Fälle werden nicht angelegt", () => {
   const d = base({ ledgerAdj: [{ day: "2026-11-01", fnsku: "X1", sku: "VF-1", reason: "M", qty: -1, region: "EU" }] });
   assert.equal(detectCases(d, { minAmountEur: 5 }).length, 0);

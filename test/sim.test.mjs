@@ -43,7 +43,15 @@ function mock(req, res) {
     if (m) return J({ url: `http://127.0.0.1:${MOCK}/file/${m[1]}`, compressionAlgorithm: "GZIP" });
     m = u.pathname.match(/^\/file\/(R\d+)$/);
     if (m) { res.writeHead(200); return res.end(gzipSync(Buffer.from(REPORTS[reports[m[1]]] || "", "utf8"))); }
-    if (u.pathname === "/finances/v0/financialEvents") return J({ payload: { FinancialEvents: { RefundEventList: [] } } });
+    if (u.pathname === "/finances/v0/financialEvents") {
+      const after = (u.searchParams.get("PostedAfter") || "").slice(0, 10);
+      const before = (u.searchParams.get("PostedBefore") || "").slice(0, 10);
+      const ship = (id, fee, n) => ({ AmazonOrderId: id, PostedDate: d(n) + "T10:00:00Z", MarketplaceName: "Amazon.it",
+        ShipmentItemList: [{ SellerSKU: "VF-YYPT-44CS", OrderItemId: "1", QuantityShipped: 1, ItemFeeList: [{ FeeType: "FBAPerUnitFulfillmentFee", FeeAmount: { CurrencyCode: "EUR", CurrencyAmount: -fee } }] }] });
+      const all = [1, 2, 3, 4, 5, 6].map((i) => ship("407-000000" + i, 3.76, 3)).concat([ship("407-9999999", 6.95, 3)]);
+      const inWin = all.filter((e) => e.PostedDate.slice(0, 10) >= after && e.PostedDate.slice(0, 10) < before);
+      return J({ payload: { FinancialEvents: { RefundEventList: [], ShipmentEventList: inWin } } });
+    }
     if (u.pathname === "/fba/inbound/v0/shipments") {
       const mp = u.searchParams.get("MarketplaceId");
       return J({ payload: { ShipmentData: mp === "A1PA6795UKMFR9" ? [{ ShipmentId: "FBA15TEST01", ShipmentName: "Palette", ShipmentStatus: "CLOSED", DestinationFulfillmentCenterId: "DTM2" }] : [] } });
@@ -102,14 +110,14 @@ test("Freitagslauf: Berichte abholen, Fälle erkennen, Mail senden", async () =>
   assert.equal(s.run.fehler.length, 0, s.run.fehler.join("\n"));
   const { cases } = await get("/api/cases?group=offen");
   const types = cases.map((c) => c.type).sort();
-  assert.deepEqual(types, ["inbound", "lost"], JSON.stringify(cases.map((c) => [c.type, c.amount_eur])));
+  assert.deepEqual(types, ["feeorder", "inbound", "lost"], JSON.stringify(cases.map((c) => [c.type, c.amount_eur])));
   const inbound = cases.find((c) => c.type === "inbound");
   assert.equal(inbound.qty, 24);
   assert.equal(inbound.amount_eur, 93.6);
   assert.match(inbound.submit.text, /FBA15TEST01/);
   const mail = calls.find((c) => c.path === "/resend");
   assert.ok(mail, "Freitags-Mail verschickt");
-  assert.match(JSON.parse(mail.body).subject, /2 neue Fälle/);
+  assert.match(JSON.parse(mail.body).subject, /3 neue Fälle/);
   // Berichte wurden fuer DE und UK in 30-Tage-Fenstern angefordert
   assert.ok(calls.filter((c) => c.path === "/reports/2021-06-30/reports" && c.method === "POST").length >= 20);
 });

@@ -149,6 +149,9 @@ function evidence(c) {
     ((d.over || []).length ? '<div class="small">Mehr angekommen als verschickt: ' + d.over.map(function (s) { return esc(s.sku) + " +" + s.extra; }).join(", ") + "</div>" : "");
   if (c.type === "gap") return '<div class="small">Erstattung ' + esc(d.reimbursement_id) + ": " + esc(d.per_unit) + " " + esc(d.per_unit_currency) + " pro Stück (≈ " + eur(d.per_unit_eur) + "), eure Einstandskosten " + eur(d.cogs_eur) + "</div>";
   if (c.type === "fee") return '<table class="t"><tr><th></th><th>Maße (cm)</th><th>Gewicht</th><th>Gebühr</th></tr><tr><td>Amazon</td><td>' + esc((d.amazon.dims_cm || []).join(" × ")) + "</td><td>" + d.amazon.weight_g + " g</td><td>" + esc(d.amazon.fee) + " " + esc(d.amazon.currency) + "</td></tr><tr><td>Tatsächlich</td><td>" + esc((d.own.dims_cm || []).join(" × ")) + "</td><td>" + d.own.weight_g + " g</td><td>" + (d.own.fee == null ? "–" : esc(d.own.fee)) + "</td></tr></table><div class=\"small\">" + d.units_90d + " verkaufte Einheiten in 90 Tagen</div>";
+  if (c.type === "feeorder") return '<div class="small">Üblicher Satz im ' + esc(d.month) + ': ' + esc(d.usual_fee) + " " + esc(d.currency) + " pro Stück (" + d.orders_in_month + " Bestellungen)</div>" +
+    '<table class="t"><tr><th>Bestellung</th><th>Datum</th><th>Stück</th><th>berechnet</th><th>zu viel</th></tr>' +
+    (d.orders || []).map(function (o) { return "<tr><td>" + esc(o.order_id) + "</td><td>" + esc(o.day) + "</td><td>" + o.qty + "</td><td>" + esc(o.fee) + "</td><td><b>" + o.diff.toFixed(2) + "</b></td></tr>"; }).join("") + "</table>";
   return "";
 }
 

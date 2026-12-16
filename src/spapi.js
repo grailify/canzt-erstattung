@@ -81,7 +81,7 @@ export async function refundEvents(env, after, before, nextToken) {
   const query = nextToken ? { NextToken: nextToken } : { PostedAfter: after, PostedBefore: before, MaxResultsPerPage: 100 };
   const j = await sp(env, "GET", "/finances/v0/financialEvents", { query });
   const p = j.payload || {};
-  return { events: p.FinancialEvents?.RefundEventList || [], next: p.NextToken || null };
+  return { events: p.FinancialEvents?.RefundEventList || [], shipments: p.FinancialEvents?.ShipmentEventList || [], next: p.NextToken || null };
 }
 
 // ---- Inbound-Sendungen (Fulfillment Inbound v0) ----

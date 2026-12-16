@@ -8,6 +8,7 @@ export const TYPE_LABEL = {
   inbound: "Inbound-Fehlmenge",
   gap: "Erstattung zu niedrig",
   fee: "Gebühr zu hoch (Nachmessung)",
+  feeorder: "Gebühr zu hoch (Bestellungen)",
 };
 
 // Pfade in Seller Central. Amazon aendert die Menues gelegentlich – dann hier anpassen.
@@ -38,6 +39,11 @@ const STEPS = {
     "Seller Central öffnen (Link unten) → „Hilfe“ → „Support erhalten“.",
     "„Fulfillment by Amazon“ → „Anderes FBA-Problem untersuchen“ → „Erstattung für Produktgewicht und -abmessungen bestätigen/anfordern“.",
     "SKU/ASIN angeben, den Text unten einfügen und um Nachmessung bitten. Ein Foto des Produkts mit Maßband und auf der Waage erhöht die Chancen.",
+  ],
+  feeorder: [
+    "Seller Central des Marktplatzes öffnen (Link unten) → „Hilfe“ → „Support erhalten“.",
+    "„Fulfillment by Amazon“ → „Anderes FBA-Problem untersuchen“ → „Erstattung für Produktgewicht und -abmessungen bestätigen/anfordern“ bzw. „FBA-Gebühren“.",
+    "SKU angeben, den Text unten mit der Bestellliste einfügen und absenden.",
   ],
 };
 
@@ -119,6 +125,19 @@ Please remeasure this product and reimburse any fulfilment fees that were charge
 Thank you,
 edquadrat GmbH`;
     }
+    case "feeorder":
+      return `Hello Seller Support,
+
+For ${id} on ${MARKETPLACES[c.mp]?.domain || c.mp}, the FBA fulfilment fee is normally ${d.usual_fee} ${d.currency} per unit. For the following orders in ${d.month} a higher fulfilment fee was charged, although the product, its packaging and its dimensions did not change:
+
+${list((d.orders || []).map((o) => `${o.order_id} (${o.day}): ${o.qty} unit(s), charged ${o.fee} ${d.currency} per unit, overcharge ${o.diff.toFixed(2)} ${d.currency}`))}
+
+Total overcharge: ${(d.orders || []).reduce((a, o) => a + o.diff, 0).toFixed(2)} ${d.currency}
+
+Please review these fee calculations and reimburse the difference.
+
+Thank you,
+edquadrat GmbH`;
     default:
       return "";
   }

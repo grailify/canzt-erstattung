@@ -13,6 +13,9 @@ export const DEFAULT_RULES = {
   gapTolerancePct: 5,
   dimTolerancePct: 10,
   weightToleranceG: 20,
+  feeOrderWindowDays: 90,   // Gebuehren-Faelle: Bestellungen der letzten 90 Tage
+  feeOrderTolerance: 0.05,  // Abweichung vom ueblichen Satz, ab der eine Bestellung zaehlt
+  feeOrderMinOrders: 5,     // so viele Bestellungen braucht ein Monat, um den ueblichen Satz zu bestimmen
   lostCodes: ["M"],
   foundCodes: ["F"],
   damagedCodes: ["6", "E"],
@@ -191,12 +194,44 @@ function feeCases(d, rules) {
   return out;
 }
 
+// Gebuehr pro Bestellung: hoeher als der uebliche Satz (haeufigster Wert) derselben SKU im selben Marktplatz und Monat
+function orderFeeCases(d, rules) {
+  const groups = new Map();
+  for (const f of d.orderFees || []) {
+    const k = `${f.mp}|${f.sku}|${f.day.slice(0, 7)}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(f);
+  }
+  const since = addDays(d.today, -rules.feeOrderWindowDays);
+  const out = [];
+  for (const [k, rows] of groups) {
+    if (rows.length < rules.feeOrderMinOrders) continue;
+    const freq = new Map();
+    for (const r of rows) freq.set(r.fee_unit, (freq.get(r.fee_unit) || 0) + r.qty);
+    const usual = [...freq.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
+    const over = rows.filter((r) => r.fee_unit > usual + rules.feeOrderTolerance && r.day >= since).sort((a, b) => a.day.localeCompare(b.day));
+    if (!over.length) continue;
+    const [mp, sku, month] = k.split("|");
+    const currency = over[0].currency || "EUR";
+    const diff = over.reduce((a, r) => a + (r.fee_unit - usual) * r.qty, 0);
+    out.push({
+      key: `feeorder|${mp}|${sku}|${month}`, type: "feeorder", region: mp === "UK" ? "UK" : "EU", mp, ref: `${sku} ${month}`,
+      sku, fnsku: d.fnskuBySku[sku] || null, asin: d.products[sku]?.asin || null, title: d.products[sku]?.title || null,
+      qty: over.reduce((a, r) => a + r.qty, 0), amount_eur: toEur(diff, currency, rules), currency: "EUR",
+      opens: over[0].day, deadline: addDays(over[0].day, rules.feeOrderWindowDays),
+      details: { month, usual_fee: usual, currency, orders_in_month: rows.length,
+        orders: over.map((r) => ({ order_id: r.order_id, day: r.day, qty: r.qty, fee: r.fee_unit, diff: round2((r.fee_unit - usual) * r.qty) })) },
+    });
+  }
+  return out;
+}
+
 // Alle Faelle berechnen; bereits von Helium 10 eingereichte Referenzen werden ausgelassen
 export function detectCases(d, rulesIn) {
   const rules = mergeRules(rulesIn);
   const all = [
     ...warehouseCases("lost", d, rules), ...warehouseCases("damaged", d, rules),
-    ...returnCases(d, rules), ...inboundCases(d, rules), ...gapCases(d, rules), ...feeCases(d, rules),
+    ...returnCases(d, rules), ...inboundCases(d, rules), ...gapCases(d, rules), ...feeCases(d, rules), ...orderFeeCases(d, rules),
   ];
   const ext = d.externalRefs || new Set();
   return all.filter((c) => {

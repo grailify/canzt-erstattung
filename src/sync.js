@@ -173,8 +173,21 @@ async function ingest(env, job, rows) {
 
 async function doRefunds(env, job) {
   for (let i = 0; i < 20; i++) {
-    const { events, next } = await refundEvents(env, job.s + "T00:00:00Z", job.e + "T00:00:00Z", job.next);
+    const { events, shipments, next } = await refundEvents(env, job.s + "T00:00:00Z", job.e + "T00:00:00Z", job.next);
     const st = [];
+    // Versandgebuehr (FBA) je Bestellung und SKU
+    for (const ev of shipments) {
+      const mp = mpCode(ev.MarketplaceName) || "DE";
+      for (const it of ev.ShipmentItemList || []) {
+        const fees = (it.ItemFeeList || []).filter((f) => /^FBA(PerUnit)?Fulfillment(Fee)?$|^FBAPerUnitFulfillmentFee$/i.test(f.FeeType || ""));
+        if (!fees.length || !it.SellerSKU) continue;
+        const total = Math.abs(fees.reduce((a, f) => a + Number(f.FeeAmount?.CurrencyAmount || 0), 0));
+        const qty = Math.max(1, Math.abs(it.QuantityShipped || 1));
+        st.push(env.DB.prepare("INSERT OR IGNORE INTO order_fees (k, day, order_id, sku, mp, qty, fee_unit, currency) VALUES (?,?,?,?,?,?,?,?)")
+          .bind(`${ev.AmazonOrderId}|${it.SellerSKU}|${it.OrderItemId || ""}`, day(ev.PostedDate), ev.AmazonOrderId, it.SellerSKU, mp, qty,
+            Math.round((total / qty) * 100) / 100, fees[0].FeeAmount?.CurrencyCode || MARKETPLACES[mp]?.currency));
+      }
+    }
     for (const ev of events) {
       const mp = mpCode(ev.MarketplaceName) || "DE";
       for (const it of ev.ShipmentItemAdjustmentList || []) {
@@ -244,6 +257,7 @@ export async function evaluate(env) {
     refunds: await all(env, "SELECT * FROM refunds WHERE day >= ?", addDays(today(), -cfg.rules.returnsToDays - 10)),
     shipments: (await all(env, "SELECT * FROM shipments")).map((s) => ({ ...s, items: JSON.parse(s.items) })),
     feePreview: await all(env, "SELECT * FROM fee_preview"),
+    orderFees: await all(env, "SELECT day, order_id, sku, mp, qty, fee_unit, currency FROM order_fees WHERE day >= ?", addDays(today(), -cfg.rules.feeOrderWindowDays - 31)),
   };
   const found = detectCases(data, cfg.rules);
   const res = await upsertCases(env, found);
