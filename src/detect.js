@@ -169,8 +169,8 @@ function feeCases(d, rules) {
   const out = [];
   for (const f of d.feePreview) {
     const p = d.products[f.sku];
-    if (!p || !p.len_cm || !p.weight_g) continue;
-    const own = [p.len_cm, p.wid_cm || 0, p.hei_cm || 0].sort((a, b) => b - a);
+    if (!p || !p.weight_g) continue; // Masse sind optional: ohne Masse wird nur das Gewicht geprueft
+    const own = p.len_cm ? [p.len_cm, p.wid_cm || 0, p.hei_cm || 0].sort((a, b) => b - a) : [];
     const amz = [f.longest, f.median, f.shortest].map((v) => toCm(v || 0, f.dim_unit));
     const wAmz = toG(f.weight || 0, f.weight_unit);
     const tooBig = amz.some((v, i) => own[i] && v > own[i] * (1 + rules.dimTolerancePct / 100));

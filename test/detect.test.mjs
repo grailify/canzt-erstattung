@@ -89,6 +89,16 @@ test("Gebühr: Amazon misst größer als tatsächlich", () => {
   assert.equal(c[0].amount_eur, 29.4);
 });
 
+test("Gebühr: ohne Maße wird nur das Gewicht geprüft", () => {
+  const d = base({
+    products: { "VF-1": { cogs_eur: 4, weight_g: 400 } },
+    feePreview: [{ sku: "VF-1", store: "DE", fnsku: "X1", longest: 30, median: 9, shortest: 9, dim_unit: "cm", weight: 405, weight_unit: "grams", fee: 4.21, currency: "EUR" }],
+  });
+  assert.equal(detectCases(d).filter((x) => x.type === "fee").length, 0);
+  d.feePreview[0].weight = 520;
+  assert.equal(detectCases(d).filter((x) => x.type === "fee").length, 1);
+});
+
 test("Mindestbetrag: kleine Fälle werden nicht angelegt", () => {
   const d = base({ ledgerAdj: [{ day: "2026-11-01", fnsku: "X1", sku: "VF-1", reason: "M", qty: -1, region: "EU" }] });
   assert.equal(detectCases(d, { minAmountEur: 5 }).length, 0);
