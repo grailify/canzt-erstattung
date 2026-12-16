@@ -61,6 +61,14 @@ export async function startRun(env, trigger) {
 export async function tick(env, budgetMs = 8 * 60e3) {
   const run = await getSetting(env, "run");
   if (!run || run.done) return null;
+  // Aeltere Laeufe: offene Bestandsprotokoll-Monate je Marktplatz zu einem Bericht zusammenfassen
+  for (const mp of [...new Set(run.jobs.filter((j) => j.kind === "ledger" && j.st === "pending").map((j) => j.mp))]) {
+    const open = run.jobs.filter((j) => j.kind === "ledger" && j.mp === mp && j.st === "pending");
+    if (open.length > 1) {
+      run.jobs = run.jobs.filter((j) => !open.includes(j));
+      run.jobs.push({ kind: "ledger", mp, s: open.map((j) => j.s).sort()[0], e: open.map((j) => j.e).sort().pop(), st: "pending" });
+    }
+  }
   const t0 = Date.now();
   const deadline = t0 + budgetMs;
   let created = 0;
