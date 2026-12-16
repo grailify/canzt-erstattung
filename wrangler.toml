@@ -23,7 +23,7 @@ bucket_name = "canzt-erstattung-belege"
 
 [vars]
 # 1 = Beispielfaelle anzeigen, solange die SP-API noch nicht eingerichtet ist
-DEMO = "1"
+DEMO = "0"
 # Empfaenger der Freitags-Mail
 NOTIFY_EMAIL = "admin@grailify.com"
 NOTIFY_FROM = "Canzt Erstattung <onboarding@resend.dev>"
@@ -33,4 +33,4 @@ TOOL_URL = "https://erstattung.edquadrat.com"
 SELLER_CENTRAL = "https://sellercentral.amazon.de"
 # Cloudflare Access (Login-Schutz) – AUD wird nach Schritt 8 eingetragen
 ACCESS_TEAM_DOMAIN = "rough-dew-18af.cloudflareaccess.com"
-ACCESS_AUD = "BITTE_AUD_EINTRAGEN"
+ACCESS_AUD = "d3571ee07d7f29950e4f1f306563fe2ecabbac11dd1d22e8edcede0f1db49869"
