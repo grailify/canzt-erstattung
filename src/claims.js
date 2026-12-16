@@ -112,7 +112,7 @@ edquadrat GmbH`;
 The FBA fulfilment fee for ${id} on ${MARKETPLACES[c.mp]?.domain || c.mp} appears to be based on incorrect dimensions or weight.
 
 Amazon's current measurements: ${(a.dims_cm || []).join(" x ")} cm, ${a.weight_g} g (size tier: ${a.size_tier || "n/a"}, fee ${a.fee ?? "n/a"} ${a.currency || ""}).
-Actual packaged product: ${(o.dims_cm || []).join(" x ")} cm, ${o.weight_g} g.
+Actual packaged product: ${(o.dims_cm || []).length ? (o.dims_cm.join(" x ") + " cm, ") : ""}${o.weight_g} g.
 
 Please remeasure this product and reimburse any fulfilment fees that were charged in excess based on the incorrect measurements.
 
