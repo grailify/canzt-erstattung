@@ -16,7 +16,7 @@
   - **Inbound-Fehlmenge**: Bei der Sendung ist weniger angekommen als verschickt. Frist 9 Monate.
   - **Erstattung zu niedrig**: Amazon hat weniger erstattet, als die Einstandskosten betragen.
   - **Gebühr zu hoch**: Amazon hat das Produkt größer oder schwerer vermessen, als es ist.
-- Fälle unter 3 € werden nicht angelegt.
+- Fälle unter 1 € werden nicht angelegt (einstellbar unter „Abruf & Einstellungen → Regeln“).
 - Freitagmorgen kommt eine Mail an admin@grailify.com, **aber nur wenn etwas zu tun ist**.
 - Pro Fall liefert das Tool den Antragstext auf Englisch, den Weg in Seller Central und die Belege.
 - Eingereicht wird **von Hand**. Amazon bietet keine Schnittstelle zum Anlegen von Fällen.

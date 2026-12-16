@@ -2,7 +2,7 @@
 import { addDays, daysBetween, regionOf } from "./amazon.js";
 
 export const DEFAULT_RULES = {
-  minAmountEur: 3,          // kleinere Faelle werden nicht angelegt
+  minAmountEur: 1,          // kleinere Faelle werden nicht angelegt
   lostWaitDays: 21,         // so lange warten, ob Amazon die Ware findet oder selbst erstattet
   claimWindowDays: 60,      // Frist Lager-Faelle: 60 Tage nach Verlust/Schaden
   returnsFromDays: 45,      // Ruecksendungen: fruehestens 45 Tage nach Kunden-Erstattung
