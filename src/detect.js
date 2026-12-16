@@ -1,0 +1,207 @@
+// Fall-Erkennung: reine Rechenlogik ohne Datenbank (gut testbar)
+import { addDays, daysBetween, regionOf } from "./amazon.js";
+
+export const DEFAULT_RULES = {
+  minAmountEur: 3,          // kleinere Faelle werden nicht angelegt
+  lostWaitDays: 21,         // so lange warten, ob Amazon die Ware findet oder selbst erstattet
+  claimWindowDays: 60,      // Frist Lager-Faelle: 60 Tage nach Verlust/Schaden
+  returnsFromDays: 45,      // Ruecksendungen: fruehestens 45 Tage nach Kunden-Erstattung
+  returnsToDays: 105,       // ... spaetestens 105 Tage danach
+  inboundWaitDays: 30,      // Sendung im Wareneingang: 30 Tage warten
+  inboundWindowDays: 270,   // Frist Inbound (9 Monate)
+  gapWindowDays: 60,        // Einspruch gegen zu niedrige Erstattung
+  gapTolerancePct: 5,
+  dimTolerancePct: 10,
+  weightToleranceG: 20,
+  lostCodes: ["M"],
+  foundCodes: ["F"],
+  damagedCodes: ["6", "E"],
+  fx: { EUR: 1, GBP: 1.17, SEK: 0.087, PLN: 0.23 },
+};
+
+export const mergeRules = (r) => ({ ...DEFAULT_RULES, ...(r || {}), fx: { ...DEFAULT_RULES.fx, ...((r || {}).fx || {}) } });
+
+const round2 = (n) => Math.round(n * 100) / 100;
+const toEur = (amount, currency, rules) => round2(amount * (rules.fx[String(currency || "EUR").toUpperCase()] ?? 1));
+
+// Lagerverlust und -schaden: Ereignisse der Reihe nach mit Funden/Erstattungen verrechnen
+function warehouseCases(kind, d, rules) {
+  const codes = kind === "lost" ? rules.lostCodes : rules.damagedCodes;
+  const reimbReasons = kind === "lost" ? ["lost_warehouse"] : ["damaged_warehouse"];
+  const groups = new Map();
+  for (const a of d.ledgerAdj) {
+    const g = `${a.region}|${a.fnsku}`;
+    if (!groups.has(g)) groups.set(g, { region: a.region, fnsku: a.fnsku, events: [], offset: 0, sku: a.sku, asin: a.asin, title: a.title });
+    const grp = groups.get(g);
+    if (codes.includes(a.reason) && a.qty < 0) grp.events.push({ day: a.day, qty: -a.qty, fc: a.fc, country: a.country, ref: a.ref });
+    if (kind === "lost" && rules.foundCodes.includes(a.reason) && a.qty > 0) grp.offset += a.qty;
+    grp.sku = grp.sku || a.sku; grp.asin = grp.asin || a.asin; grp.title = grp.title || a.title;
+  }
+  for (const r of d.reimbursements) {
+    if (!reimbReasons.includes(String(r.reason || "").toLowerCase())) continue;
+    const g = groups.get(`${regionOf(r.currency === "GBP" ? "GB" : "DE")}|${r.fnsku}`);
+    if (g) g.offset += r.qty_total || 0;
+  }
+  const out = [];
+  for (const g of groups.values()) {
+    if (!g.events.length) continue;
+    g.events.sort((a, b) => a.day.localeCompare(b.day));
+    let pool = g.offset;
+    const open = [];
+    for (const e of g.events) {
+      const used = Math.min(pool, e.qty);
+      pool -= used;
+      if (e.qty - used > 0) open.push({ ...e, qty: e.qty - used });
+    }
+    const claimable = open.filter((e) => daysBetween(e.day, d.today) >= rules.lostWaitDays && addDays(e.day, rules.claimWindowDays) >= d.today);
+    if (!claimable.length) continue;
+    const qty = claimable.reduce((s, e) => s + e.qty, 0);
+    const sku = g.sku || d.skuByFnsku[g.fnsku];
+    const cogs = d.products[sku]?.cogs_eur;
+    out.push({
+      key: `${kind}|${g.region}|${g.fnsku}|${claimable[0].day}`,
+      type: kind, region: g.region, mp: g.region === "UK" ? "UK" : "DE", ref: g.fnsku,
+      sku, fnsku: g.fnsku, asin: g.asin, title: g.title, qty,
+      amount_eur: cogs ? round2(cogs * qty) : null, currency: "EUR",
+      opens: claimable[0].day, deadline: addDays(claimable[0].day, rules.claimWindowDays),
+      details: { events: claimable, cogs_eur: cogs ?? null, offset_units: g.offset },
+    });
+  }
+  return out;
+}
+
+// Kunde hat Geld zurueck, Ware kam nicht zurueck, keine Erstattung von Amazon
+function returnCases(d, rules) {
+  const refunds = new Map();
+  for (const r of d.refunds) {
+    const k = `${r.order_id}|${r.sku}`;
+    const x = refunds.get(k) || { order_id: r.order_id, sku: r.sku, qty: 0, amount: 0, currency: r.currency, mp: r.mp, day: r.day };
+    x.qty += Math.abs(r.qty || 0) || 1;
+    x.amount += Math.abs(r.amount || 0);
+    if (r.day < x.day) x.day = r.day;
+    refunds.set(k, x);
+  }
+  const returned = new Map();
+  for (const r of d.returns) returned.set(`${r.order_id}|${r.sku}`, (returned.get(`${r.order_id}|${r.sku}`) || 0) + (r.qty || 0));
+  const reimbursed = new Map();
+  for (const r of d.reimbursements) {
+    if (!r.order_id) continue;
+    for (const k of [`${r.order_id}|${r.sku}`, `${r.order_id}|*`]) reimbursed.set(k, (reimbursed.get(k) || 0) + (r.qty_total || 0));
+  }
+  const out = [];
+  for (const [k, x] of refunds) {
+    const missing = x.qty - (returned.get(k) || 0) - (reimbursed.get(k) || reimbursed.get(`${x.order_id}|*`) || 0);
+    if (missing <= 0) continue;
+    const opens = addDays(x.day, rules.returnsFromDays);
+    const deadline = addDays(x.day, rules.returnsToDays);
+    if (d.today < opens || d.today > deadline) continue;
+    const perUnitRefund = x.qty ? x.amount / x.qty : 0;
+    const cogs = d.products[x.sku]?.cogs_eur;
+    const est = cogs ?? toEur(perUnitRefund, x.currency, rules);
+    out.push({
+      key: `return|${x.order_id}|${x.sku}`,
+      type: "return", region: x.mp === "UK" ? "UK" : "EU", mp: x.mp || "DE", ref: x.order_id,
+      sku: x.sku, fnsku: d.fnskuBySku[x.sku] || null, asin: d.products[x.sku]?.asin || null, title: d.products[x.sku]?.title || null,
+      qty: missing, amount_eur: est ? round2(est * missing) : null, currency: "EUR", opens, deadline,
+      details: { refund_day: x.day, refunded_qty: x.qty, returned_qty: returned.get(k) || 0, refund_amount: round2(x.amount), refund_currency: x.currency, cogs_eur: cogs ?? null },
+    });
+  }
+  return out;
+}
+
+// Inbound: weniger angekommen als verschickt
+function inboundCases(d, rules) {
+  const out = [];
+  for (const s of d.shipments) {
+    const done = s.status === "CLOSED" || (["RECEIVING", "CHECKED_IN", "DELIVERED"].includes(s.status) && daysBetween(s.first_seen.slice(0, 10), d.today) >= rules.inboundWaitDays);
+    if (!done) continue;
+    const short = [], over = [];
+    for (const it of s.items || []) {
+      const diff = (it.shipped || 0) - (it.received || 0);
+      if (diff > 0) short.push({ ...it, missing: diff });
+      if (diff < 0) over.push({ ...it, extra: -diff });
+    }
+    if (!short.length) continue;
+    const qty = short.reduce((a, b) => a + b.missing, 0);
+    let amount = 0, priced = true;
+    for (const it of short) {
+      const c = d.products[it.sku]?.cogs_eur;
+      if (c) amount += c * it.missing; else priced = false;
+    }
+    const base = (s.closed_seen || s.first_seen).slice(0, 10);
+    out.push({
+      key: `inbound|${s.id}`, type: "inbound", region: s.mp === "UK" ? "UK" : "EU", mp: s.mp || "DE", ref: s.id,
+      sku: short.length === 1 ? short[0].sku : null, fnsku: short.length === 1 ? short[0].fnsku : null, asin: null,
+      title: s.name || s.id, qty, amount_eur: priced || amount ? round2(amount) : null, currency: "EUR",
+      opens: base, deadline: addDays(base, rules.inboundWindowDays),
+      details: { shipment: s.id, status: s.status, fc: s.fc, short, over, needs_docs: ["pod", "invoice"] },
+    });
+  }
+  return out;
+}
+
+// Erstattung liegt unter den eigenen Einstandskosten
+function gapCases(d, rules) {
+  const out = [];
+  for (const r of d.reimbursements) {
+    if (!r.reason || !(r.qty_cash > 0) || !r.per_unit) continue;
+    const cogs = d.products[r.sku]?.cogs_eur;
+    if (!cogs) continue;
+    const perEur = toEur(r.per_unit, r.currency, rules);
+    if (perEur >= cogs * (1 - rules.gapTolerancePct / 100)) continue;
+    const deadline = addDays(r.day, rules.gapWindowDays);
+    if (deadline < d.today) continue;
+    out.push({
+      key: `gap|${r.id}|${r.sku}`, type: "gap", region: r.currency === "GBP" ? "UK" : "EU", mp: r.mp || (r.currency === "GBP" ? "UK" : "DE"), ref: r.id,
+      sku: r.sku, fnsku: r.fnsku, asin: r.asin, title: r.title, qty: r.qty_cash,
+      amount_eur: round2((cogs - perEur) * r.qty_cash), currency: "EUR", opens: r.day, deadline,
+      details: { reimbursement_id: r.id, amazon_case_id: r.case_id || null, reason: r.reason, per_unit: r.per_unit, per_unit_currency: r.currency, per_unit_eur: perEur, cogs_eur: cogs },
+    });
+  }
+  return out;
+}
+
+const toCm = (v, unit) => (/inch/i.test(unit || "") ? v * 2.54 : /^mm|millim/i.test(unit || "") ? v / 10 : v);
+const toG = (v, unit) => (/pound|lb/i.test(unit || "") ? v * 453.592 : /ounce|oz/i.test(unit || "") ? v * 28.3495 : /^kg|kilo/i.test(unit || "") ? v * 1000 : v);
+
+// Gebuehren: Amazon hat das Produkt groesser/schwerer vermessen als es ist
+function feeCases(d, rules) {
+  const out = [];
+  for (const f of d.feePreview) {
+    const p = d.products[f.sku];
+    if (!p || !p.len_cm || !p.weight_g) continue;
+    const own = [p.len_cm, p.wid_cm || 0, p.hei_cm || 0].sort((a, b) => b - a);
+    const amz = [f.longest, f.median, f.shortest].map((v) => toCm(v || 0, f.dim_unit));
+    const wAmz = toG(f.weight || 0, f.weight_unit);
+    const tooBig = amz.some((v, i) => own[i] && v > own[i] * (1 + rules.dimTolerancePct / 100));
+    const tooHeavy = wAmz > p.weight_g + rules.weightToleranceG;
+    if (!tooBig && !tooHeavy) continue;
+    const country = f.store;
+    const units = d.unitsShipped[`${f.fnsku}|${country === "UK" ? "GB" : country}`] || 0;
+    const ownFee = p.own_fee ? Number(p.own_fee[country] ?? p.own_fee.default) : null;
+    const amount = ownFee != null && f.fee ? round2(Math.max(0, toEur(f.fee - ownFee, f.currency, rules)) * units) : null;
+    out.push({
+      key: `fee|${country}|${f.sku}`, type: "fee", region: country === "UK" ? "UK" : "EU", mp: country, ref: f.sku,
+      sku: f.sku, fnsku: f.fnsku, asin: f.asin, title: f.title, qty: units, amount_eur: amount, currency: "EUR",
+      opens: d.today, deadline: null,
+      details: { amazon: { dims_cm: amz.map(round2), weight_g: Math.round(wAmz), size_tier: f.size_tier, fee: f.fee, currency: f.currency },
+        own: { dims_cm: own, weight_g: p.weight_g, fee: ownFee }, units_90d: units },
+    });
+  }
+  return out;
+}
+
+// Alle Faelle berechnen; bereits von Helium 10 eingereichte Referenzen werden ausgelassen
+export function detectCases(d, rulesIn) {
+  const rules = mergeRules(rulesIn);
+  const all = [
+    ...warehouseCases("lost", d, rules), ...warehouseCases("damaged", d, rules),
+    ...returnCases(d, rules), ...inboundCases(d, rules), ...gapCases(d, rules), ...feeCases(d, rules),
+  ];
+  const ext = d.externalRefs || new Set();
+  return all.filter((c) => {
+    if (ext.has(c.ref) || (c.type === "return" && ext.has(c.ref))) return false;
+    if (c.amount_eur == null) return c.type === "fee" || c.type === "inbound";
+    return c.amount_eur >= rules.minAmountEur;
+  });
+}

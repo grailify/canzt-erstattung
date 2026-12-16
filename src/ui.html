@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canzt Erstattung</title>
+<style>
+:root{--bg:#f5f3ef;--card:#fff;--ink:#1d1d1b;--muted:#6f6a62;--line:#e6e1d8;--gold:#a8752b;--gold2:#8d6122;
+--ok:#1f7a4d;--okbg:#e7f3ec;--warn:#8a5a00;--warnbg:#fdf2dc;--err:#a3231c;--errbg:#fbe8e6;--blue:#24508f;--bluebg:#e8eef8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--ink);color:#fff;padding:0 24px;display:flex;align-items:center;gap:18px;height:60px;position:sticky;top:0;z-index:5}
+.logo{font-weight:700;letter-spacing:.32em;font-size:17px;color:#d9b072}
+.logo small{letter-spacing:.06em;font-weight:500;color:#fff;margin-left:8px;font-size:14px}
+nav{display:flex;gap:4px;margin-left:12px;overflow-x:auto;scrollbar-width:none}
+nav button{background:none;border:0;color:#cfc8bd;font:inherit;padding:8px 12px;border-radius:7px;cursor:pointer;white-space:nowrap}
+nav button.on{background:#ffffff1a;color:#fff}
+.sp{flex:1}.who{font-size:13px;color:#cfc8bd}
+.mode{font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;background:#ffd27a;color:#4a3000}
+main{max-width:1100px;margin:22px auto 60px;padding:0 18px}
+.bar{display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.bar h2{margin:0;font-size:20px}
+.sub{color:var(--muted);font-size:13px}
+.seg{display:flex;background:#ebe6dd;border-radius:9px;padding:3px}
+.seg button{border:0;background:none;font:inherit;padding:6px 12px;border-radius:7px;cursor:pointer;color:var(--muted)}
+.seg button.on{background:#fff;color:var(--ink);font-weight:600}
+button.b,a.b{font:inherit;font-weight:600;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;text-decoration:none;display:inline-block}
+.b.main{background:var(--gold);color:#fff}.b.main:hover{background:var(--gold2)}
+.b.sec{background:#ebe6dd;color:var(--ink)}.b.sec:hover{background:#e0d9cd}
+.b.red{background:var(--errbg);color:var(--err)}
+.b.link{background:none;color:var(--muted);padding:6px 8px;font-weight:500;text-decoration:underline}
+.b:disabled{opacity:.55;cursor:wait}
+.notice{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-bottom:14px;font-size:14px}
+.notice.warn{background:var(--warnbg);border-color:#f1dcae;color:var(--warn)}
+.notice.blue{background:var(--bluebg);border-color:#cdd9ee;color:var(--blue)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi b{display:block;font-size:20px}.kpi span{font-size:12px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:12px}
+.card .top{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.card .cbody{flex:1;min-width:260px}
+.tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;padding:2px 8px;border-radius:5px;margin-right:6px;background:#efe9df;color:#6b5330}
+.tag.demo{background:var(--bluebg);color:var(--blue)}
+.ttl{font-weight:700;font-size:16px;margin:4px 0}
+.amt{font-size:20px;font-weight:700;text-align:right}
+.dl{font-size:13px;text-align:right;margin-top:2px}
+.dl.red{color:var(--err);font-weight:700}.dl.amber{color:var(--warn);font-weight:700}
+.st{display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px}
+.st.neu{background:#efe9df;color:#6b5330}.st.freigegeben{background:var(--bluebg);color:var(--blue)}
+.st.eingereicht{background:#eee8fb;color:#5a3a9a}.st.rueckfrage{background:var(--warnbg);color:var(--warn)}
+.st.erstattet{background:var(--okbg);color:var(--ok)}.st.abgelehnt,.st.verworfen{background:var(--errbg);color:var(--err)}.st.erledigt{background:#eee;color:#666}
+table.t{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}
+table.t td,table.t th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+table.t th{font-size:12px;color:var(--muted);font-weight:600}
+.howto{margin-top:12px;border-top:1px dashed var(--line);padding-top:12px}
+.howto ol{margin:6px 0 10px 18px;padding:0}
+textarea.claim{width:100%;min-height:200px;font:13px/1.45 ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:8px;padding:10px;background:#fbfaf7}
+input,select,textarea{font:inherit;border:1px solid #d8d1c4;border-radius:7px;padding:7px 9px;background:#fff}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.docs a{margin-right:10px;font-size:13px}
+.ok{color:var(--ok);font-weight:600}.miss{color:var(--err);font-weight:600}
+.empty{text-align:center;color:var(--muted);padding:40px 0}
+.small{font-size:12px;color:var(--muted)}
+pre.log{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px;max-height:420px;overflow:auto;white-space:pre-wrap}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:9px;display:none;z-index:20;max-width:90vw}
+@media(max-width:760px){.kpis{grid-template-columns:repeat(2,1fr)}header{padding:0 12px}.logo small{display:none}}
+</style></head>
+<body>
+<header>
+  <div class="logo">CANZT<small>Erstattung</small></div>
+  <nav id="nav">
+    <button data-v="faelle" class="on">Fälle</button>
+    <button data-v="sendungen">Sendungen &amp; Belege</button>
+    <button data-v="rechnungen">Rechnungen</button>
+    <button data-v="produkte">Produkte</button>
+    <button data-v="abruf">Abruf &amp; Einstellungen</button>
+  </nav>
+  <div class="sp"></div>
+  <span id="mode" class="mode" style="display:none">Beispieldaten</span>
+  <span class="who" id="who"></span>
+</header>
+<main id="main"></main>
+<div id="toast"></div>
+<script>
+var S = { view: "faelle", group: "offen", status: null };
+var $ = function (s) { return document.querySelector(s); };
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+function eur(n) { return n == null ? "–" : Number(n).toLocaleString("de-DE", { style: "currency", currency: "EUR" }); }
+function toast(m) { var t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(function () { t.style.display = "none"; }, 4000); }
+function api(path, body) {
+  var o = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  return fetch(path, o).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; }); });
+}
+function daysLeft(d) { if (!d) return null; return Math.round((Date.parse(d + "T00:00:00Z") - Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00Z")) / 864e5); }
+var STL = { neu: "Neu", freigegeben: "Freigegeben", eingereicht: "Eingereicht", rueckfrage: "Rückfrage von Amazon", erstattet: "Erstattet", abgelehnt: "Abgelehnt", verworfen: "Verworfen", erledigt: "Automatisch erledigt" };
+
+document.getElementById("nav").addEventListener("click", function (e) {
+  var b = e.target.closest("button"); if (!b) return;
+  S.view = b.dataset.v;
+  Array.prototype.forEach.call(document.querySelectorAll("#nav button"), function (x) { x.classList.toggle("on", x === b); });
+  render();
+});
+
+function loadStatus() {
+  return api("/api/status").then(function (s) {
+    S.status = s; $("#who").textContent = s.user; $("#mode").style.display = s.demo ? "" : "none";
+  });
+}
+
+function render() {
+  var m = $("#main"); m.innerHTML = '<div class="empty">Lädt …</div>';
+  var f = { faelle: viewCases, sendungen: viewShipments, rechnungen: viewInvoices, produkte: viewProducts, abruf: viewRun }[S.view];
+  loadStatus().then(f).catch(function (e) { m.innerHTML = '<div class="notice warn">' + esc(e.message) + "</div>"; });
+}
+
+// ---------------- Fälle ----------------
+function kpis() {
+  var c = S.status.counts || {};
+  function n(k) { return (c[k] && c[k].n) || 0; }
+  function e(k) { return (c[k] && c[k].eur) || 0; }
+  return '<div class="kpis">' +
+    '<div class="kpi"><b>' + (n("neu") + n("freigegeben")) + '</b><span>offen · ' + eur(e("neu") + e("freigegeben")) + '</span></div>' +
+    '<div class="kpi"><b>' + (n("eingereicht") + n("rueckfrage")) + '</b><span>bei Amazon eingereicht</span></div>' +
+    '<div class="kpi"><b>' + n("erstattet") + '</b><span>erstattet · ' + eur(S.status.recovered_eur) + '</span></div>' +
+    '<div class="kpi"><b>' + (S.status.last_run ? esc(S.status.last_run.finished.slice(0, 10)) : "–") + '</b><span>letzter Abruf</span></div></div>';
+}
+
+function viewCases() {
+  return api("/api/cases?group=" + S.group).then(function (r) {
+    var h = "";
+    if (S.status.demo) h += '<div class="notice blue">Die Amazon-Schnittstelle ist noch nicht eingerichtet. Unten siehst du <b>Beispielfälle</b>, damit du die Abläufe ausprobieren kannst. Sie verschwinden beim ersten echten Abruf.</div>';
+    h += kpis();
+    h += '<div class="bar"><h2>Fälle</h2><div class="seg" id="seg">' +
+      ["offen", "eingereicht", "abgeschlossen"].map(function (g) { return '<button data-g="' + g + '" class="' + (S.group === g ? "on" : "") + '">' + ({ offen: "Offen", eingereicht: "Eingereicht", abgeschlossen: "Abgeschlossen" })[g] + "</button>"; }).join("") +
+      '</div><span class="sub">' + r.cases.length + " Fälle</span></div>";
+    if (!r.cases.length) h += '<div class="empty">Keine Fälle in dieser Ansicht.</div>';
+    h += r.cases.map(caseCard).join("");
+    $("#main").innerHTML = h;
+    $("#seg").onclick = function (e) { var b = e.target.closest("button"); if (b) { S.group = b.dataset.g; render(); } };
+    bindCases(r.cases);
+  });
+}
+
+function evidence(c) {
+  var d = c.details || {};
+  if (c.type === "lost" || c.type === "damaged") return '<table class="t"><tr><th>Datum</th><th>Menge</th><th>Lager</th><th>Land</th><th>Referenz</th></tr>' +
+    (d.events || []).map(function (e) { return "<tr><td>" + esc(e.day) + "</td><td>" + e.qty + "</td><td>" + esc(e.fc) + "</td><td>" + esc(e.country) + "</td><td>" + esc(e.ref) + "</td></tr>"; }).join("") + "</table>";
+  if (c.type === "return") return '<div class="small">Kunden-Erstattung am ' + esc(d.refund_day) + " für " + d.refunded_qty + " Stück (" + esc(d.refund_amount) + " " + esc(d.refund_currency) + "), zurückgekommen: " + d.returned_qty + "</div>";
+  if (c.type === "inbound") return '<table class="t"><tr><th>SKU</th><th>FNSKU</th><th>verschickt</th><th>angekommen</th><th>fehlt</th></tr>' +
+    (d.short || []).map(function (s) { return "<tr><td>" + esc(s.sku) + "</td><td>" + esc(s.fnsku) + "</td><td>" + s.shipped + "</td><td>" + s.received + "</td><td><b>" + s.missing + "</b></td></tr>"; }).join("") + "</table>" +
+    ((d.over || []).length ? '<div class="small">Mehr angekommen als verschickt: ' + d.over.map(function (s) { return esc(s.sku) + " +" + s.extra; }).join(", ") + "</div>" : "");
+  if (c.type === "gap") return '<div class="small">Erstattung ' + esc(d.reimbursement_id) + ": " + esc(d.per_unit) + " " + esc(d.per_unit_currency) + " pro Stück (≈ " + eur(d.per_unit_eur) + "), eure Einstandskosten " + eur(d.cogs_eur) + "</div>";
+  if (c.type === "fee") return '<table class="t"><tr><th></th><th>Maße (cm)</th><th>Gewicht</th><th>Gebühr</th></tr><tr><td>Amazon</td><td>' + esc((d.amazon.dims_cm || []).join(" × ")) + "</td><td>" + d.amazon.weight_g + " g</td><td>" + esc(d.amazon.fee) + " " + esc(d.amazon.currency) + "</td></tr><tr><td>Tatsächlich</td><td>" + esc((d.own.dims_cm || []).join(" × ")) + "</td><td>" + d.own.weight_g + " g</td><td>" + (d.own.fee == null ? "–" : esc(d.own.fee)) + "</td></tr></table><div class=\"small\">" + d.units_90d + " verkaufte Einheiten in 90 Tagen</div>";
+  return "";
+}
+
+function belege(c) {
+  if (!c.belege) return "";
+  var pod = c.belege.docs.filter(function (d) { return d.kind === "pod"; });
+  var other = c.belege.docs.filter(function (d) { return d.kind !== "pod"; });
+  var h = '<div class="docs" style="margin-top:8px">';
+  if (c.type === "inbound") h += (pod.length ? '<span class="ok">✓ Zustellnachweis</span> ' : '<span class="miss">✗ Zustellnachweis fehlt</span> ') + (c.belege.invoices.length ? '<span class="ok">✓ Rechnung</span>' : '<span class="miss">✗ Rechnung fehlt</span>') + "<br>";
+  c.belege.docs.forEach(function (d) { h += '<a href="/api/doc/' + d.id + '" target="_blank">⬇ ' + esc(d.filename) + "</a>"; });
+  c.belege.invoices.forEach(function (i) { if (i.doc_id) h += '<a href="/api/doc/' + i.doc_id + '" target="_blank">⬇ Rechnung ' + esc(i.number || i.filename) + "</a>"; });
+  if (c.type === "inbound") h += ' <a href="#" data-goto="sendungen">Belege hochladen →</a>';
+  return h + "</div>";
+}
+
+function caseCard(c) {
+  var dl = daysLeft(c.deadline);
+  var dlTxt = c.deadline ? ("Frist " + c.deadline.split("-").reverse().join(".") + (dl != null ? " (" + (dl < 0 ? "abgelaufen" : "noch " + dl + " Tage") + ")" : "")) : "keine feste Frist";
+  var cls = dl != null && dl <= 7 ? "red" : dl != null && dl <= 14 ? "amber" : "";
+  var h = '<div class="card" data-key="' + esc(c.key) + '"><div class="top"><div class="cbody">' +
+    '<span class="tag">' + esc(c.label) + '</span><span class="tag">' + esc(c.mp) + "</span>" + (c.demo ? '<span class="tag demo">Beispiel</span>' : "") +
+    ' <span class="st ' + c.status + '">' + STL[c.status] + "</span>" +
+    '<div class="ttl">' + esc(c.title || c.sku || c.ref) + "</div>" +
+    '<div class="small">' + [c.ref && ("Referenz " + esc(c.ref)), c.sku && ("SKU " + esc(c.sku)), c.fnsku && ("FNSKU " + esc(c.fnsku)), c.asin && ("ASIN " + esc(c.asin)), c.qty != null && (c.qty + " Stück")].filter(Boolean).join(" · ") + "</div>" +
+    evidence(c) + belege(c) +
+    (c.amazon_case_id ? '<div class="small" style="margin-top:6px">Amazon-Fall-ID: <b>' + esc(c.amazon_case_id) + "</b>" + (c.last_mail ? " · letzte Mail: " + esc(c.last_mail) : "") + "</div>" : "") +
+    (c.note ? '<div class="small" style="margin-top:6px">Notiz: ' + esc(c.note) + "</div>" : "") +
+    '</div><div><div class="amt">' + (c.status === "erstattet" ? eur(c.reimbursed_eur) : eur(c.amount_eur)) + '</div><div class="dl ' + cls + '">' + (c.status === "erstattet" ? "erstattet" : "geschätzt") + "</div>" +
+    '<div class="dl ' + cls + '">' + dlTxt + "</div></div></div>";
+  if (c.status === "neu") h += '<div class="row"><button class="b main" data-a="approve">Freigeben</button><button class="b link" data-a="reject">Verwerfen</button></div>';
+  if (c.status === "freigegeben") {
+    h += '<div class="howto"><b>So reichst du den Fall ein</b><ol>' + c.submit.steps.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ol>" +
+      '<div class="row" style="margin-bottom:8px"><a class="b sec" href="' + esc(c.submit.url) + '" target="_blank" rel="noopener">Seller Central öffnen ↗</a><button class="b sec" data-a="copy">Text kopieren</button></div>' +
+      '<textarea class="claim" readonly>' + esc(c.submit.text) + "</textarea>" +
+      '<div class="row"><input data-f="caseid" placeholder="Fall-ID aus Seller Central" style="width:220px"><button class="b main" data-a="submit">Als eingereicht markieren</button><button class="b link" data-a="reopen">zurück</button><button class="b link" data-a="reject">Verwerfen</button></div></div>';
+  }
+  if (c.status === "eingereicht" || c.status === "rueckfrage") {
+    h += '<div class="row"><button class="b sec" data-a="st" data-s="rueckfrage">Rückfrage</button><input data-f="amount" placeholder="Betrag €" style="width:110px"><button class="b main" data-a="st" data-s="erstattet">Erstattet</button><button class="b red" data-a="st" data-s="abgelehnt">Abgelehnt</button>' +
+      '<details style="width:100%"><summary class="small">Antragstext anzeigen</summary><textarea class="claim" readonly>' + esc(c.submit.text) + "</textarea></details></div>";
+  }
+  if (["verworfen", "abgelehnt", "erledigt"].indexOf(c.status) >= 0) h += '<div class="row"><button class="b link" data-a="reopen">wieder öffnen</button></div>';
+  return h + "</div>";
+}
+
+function bindCases(cases) {
+  var byKey = {}; cases.forEach(function (c) { byKey[c.key] = c; });
+  $("#main").onclick = function (e) {
+    var g = e.target.closest("[data-goto]");
+    if (g) { e.preventDefault(); document.querySelector('#nav button[data-v="' + g.dataset.goto + '"]').click(); return; }
+    var b = e.target.closest("button[data-a]"); if (!b) return;
+    var card = b.closest(".card"); var key = card.dataset.key; var c = byKey[key]; var a = b.dataset.a;
+    if (a === "copy") { navigator.clipboard.writeText(c.submit.text).then(function () { toast("Text kopiert"); }); return; }
+    var body = { key: key, action: a };
+    if (a === "reject") { var why = prompt("Warum verwerfen? (kurz)"); if (why === null) return; body.note = why; }
+    if (a === "submit") { body.amazon_case_id = card.querySelector('[data-f="caseid"]').value; }
+    if (a === "st") { body.action = "set_status"; body.status = b.dataset.s; var am = card.querySelector('[data-f="amount"]'); if (am) body.amount = am.value; }
+    b.disabled = true;
+    api("/api/cases/action", body).then(function () { toast("Gespeichert"); render(); }).catch(function (e) { b.disabled = false; toast(e.message); });
+  };
+}
+
+// ---------------- Sendungen ----------------
+function uploadForm(kind, extra) {
+  return '<form class="up row" data-kind="' + kind + '">' + (extra || "") + '<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.webp" required><button class="b sec">Hochladen</button></form>';
+}
+function viewShipments() {
+  return api("/api/shipments").then(function (r) {
+    var h = '<div class="bar"><h2>Sendungen an Amazon</h2><span class="sub">Pro Sendung bitte hochladen, sobald Raben zugestellt hat</span></div>' +
+      '<div class="notice"><b>Welche Belege?</b><br>• <b>Zustellnachweis (POD)</b> von Raben: unterschriebener Abliefernachweis mit Datum, Anzahl Paletten/Kartons und Empfänger (Amazon-Lager).<br>' +
+      '• <b>Termin-Screenshot</b> (falls vorhanden): Buchung des Lieferzeitfensters mit Termin-ID, wenn Raben die Anlieferung bei Amazon gebucht hat.<br>' +
+      '• Die <b>Lieferantenrechnung</b> lädst du im Reiter „Rechnungen“ einmal pro Bestellung hoch und ordnest sie den Sendungen zu.</div>';
+    if (!r.shipments.length) h += '<div class="empty">Noch keine Sendungen. Sie erscheinen nach dem ersten Abruf bei Amazon.</div>';
+    h += r.shipments.map(function (s) {
+      var pod = s.docs.some(function (d) { return d.kind === "pod"; });
+      var diff = s.shipped - s.received;
+      return '<div class="card"><div class="top"><div class="cbody"><span class="tag">' + esc(s.mp) + '</span><span class="tag">' + esc(s.status) + "</span>" +
+        '<div class="ttl">' + esc(s.id) + " · " + esc(s.name || "") + '</div><div class="small">Lager ' + esc(s.fc || "–") + " · verschickt " + s.shipped + " · angekommen " + s.received +
+        (diff > 0 && s.received ? ' · <span class="miss">fehlen ' + diff + "</span>" : "") + " · erstmals gesehen " + esc((s.first_seen || "").slice(0, 10)) + "</div>" +
+        '<div class="docs" style="margin-top:6px">' + (pod ? '<span class="ok">✓ Zustellnachweis</span> ' : '<span class="miss">✗ Zustellnachweis</span> ') +
+        (s.invoices.length ? '<span class="ok">✓ Rechnung</span>' : '<span class="miss">✗ Rechnung</span>') + "<br>" +
+        s.docs.map(function (d) { return '<a href="/api/doc/' + d.id + '" target="_blank">⬇ ' + esc(d.filename) + '</a><button class="b link" data-del="' + d.id + '">löschen</button>'; }).join("") +
+        s.invoices.map(function (i) { return i.doc_id ? '<a href="/api/doc/' + i.doc_id + '" target="_blank">⬇ Rechnung ' + esc(i.number || "") + "</a>" : ""; }).join("") + "</div>" +
+        '</div></div><div data-ship="' + esc(s.id) + '">' +
+        uploadForm("pod", '<select name="kind"><option value="pod">Zustellnachweis</option><option value="termin">Termin-Screenshot</option><option value="sonstiges">Sonstiges</option></select>') +
+        "</div></div>";
+    }).join("");
+    $("#main").innerHTML = h;
+    bindUploads(); bindDelete();
+  });
+}
+function bindUploads() {
+  Array.prototype.forEach.call(document.querySelectorAll("form.up"), function (f) {
+    f.onsubmit = function (e) {
+      e.preventDefault();
+      var fd = new FormData(f);
+      if (!fd.get("kind")) fd.set("kind", f.dataset.kind);
+      var holder = f.closest("[data-ship]"); if (holder) fd.set("shipment_id", holder.dataset.ship);
+      var btn = f.querySelector("button"); btn.disabled = true;
+      fetch("/api/upload", { method: "POST", body: fd }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error); }); })
+        .then(function () { toast("Hochgeladen"); render(); }).catch(function (e) { btn.disabled = false; toast(e.message); });
+    };
+  });
+}
+function bindDelete() {
+  $("#main").onclick = function (e) {
+    var b = e.target.closest("[data-del]"); if (!b) return;
+    if (!confirm("Diesen Beleg löschen?")) return;
+    api("/api/doc/delete", { id: Number(b.dataset.del) }).then(function () { toast("Gelöscht"); render(); }).catch(function (e) { toast(e.message); });
+  };
+}
+
+// ---------------- Rechnungen ----------------
+function viewInvoices() {
+  return api("/api/invoices").then(function (r) {
+    var h = '<div class="bar"><h2>Lieferantenrechnungen</h2><span class="sub">Nachweis, dass die Ware euch gehört – einmal pro Bestellung</span></div>' +
+      '<div class="card"><b>Neue Rechnung hochladen</b>' + uploadForm("invoice",
+        '<input name="supplier" placeholder="Lieferant" style="width:160px"><input name="number" placeholder="Rechnungsnr." style="width:130px"><input name="day" type="date">' +
+        '<input name="shipments" placeholder="Sendungen, z. B. FBA15ABC…, FBA15DEF…" style="flex:1;min-width:240px">') +
+      '<div class="small" style="margin-top:6px">Preise auf der Rechnung dürfen geschwärzt sein; Amazon braucht nur Lieferant, Datum, Artikel und Mengen.</div></div>';
+    if (!r.invoices.length) h += '<div class="empty">Noch keine Rechnungen.</div>';
+    h += r.invoices.map(function (i) {
+      return '<div class="card"><div class="top"><div class="cbody"><div class="ttl">' + esc(i.supplier || "Lieferant ?") + " · " + esc(i.number || "") + "</div>" +
+        '<div class="small">' + esc(i.day || "") + (i.doc_id ? ' · <a href="/api/doc/' + i.doc_id + '" target="_blank">⬇ ' + esc(i.filename) + "</a>" : "") + "</div>" +
+        '<div class="row"><input data-inv="' + i.id + '" value="' + esc(i.shipments || "") + '" placeholder="Sendungen" style="flex:1;min-width:280px"><button class="b sec" data-save="' + i.id + '">Zuordnung speichern</button>' +
+        (i.doc_id ? '<button class="b link" data-del="' + i.doc_id + '">löschen</button>' : "") + "</div></div></div></div>";
+    }).join("");
+    $("#main").innerHTML = h;
+    bindUploads();
+    $("#main").onclick = function (e) {
+      var s = e.target.closest("[data-save]");
+      if (s) { api("/api/invoices/link", { invoice_id: Number(s.dataset.save), shipments: document.querySelector('[data-inv="' + s.dataset.save + '"]').value }).then(function () { toast("Gespeichert"); }).catch(function (e) { toast(e.message); }); return; }
+      var d = e.target.closest("[data-del]");
+      if (d && confirm("Rechnung samt Datei löschen?")) api("/api/doc/delete", { id: Number(d.dataset.del) }).then(function () { toast("Gelöscht"); render(); });
+    };
+  });
+}
+
+// ---------------- Produkte ----------------
+function viewProducts() {
+  return api("/api/products").then(function (r) {
+    var h = '<div class="bar"><h2>Produkte</h2><span class="sub">Einstandskosten (aus Sellerboard) und echte Maße – Grundlage für Beträge und Gebührenprüfung</span></div>' +
+      '<div class="card"><b>CSV einfügen</b><div class="small">Spalten: sku; cogs; len_cm; wid_cm; hei_cm; weight_g; optional fee_de, fee_uk … (eure korrekte FBA-Gebühr je Marktplatz). Trenner ; oder , – Dezimalkomma ist ok.</div>' +
+      '<textarea id="csv" style="width:100%;min-height:110px;margin-top:6px" placeholder="sku;cogs;len_cm;wid_cm;hei_cm;weight_g\nVF-YYPT-44CS;3,90;22;6,6;6,6;455"></textarea><div class="row"><button class="b main" id="csvgo">Übernehmen</button></div></div>' +
+      '<table class="t" style="background:#fff;border-radius:10px"><tr><th>SKU</th><th>ASIN</th><th>Titel</th><th>EK €</th><th>L × B × H cm</th><th>Gewicht g</th><th>eigene Gebühr</th></tr>' +
+      r.products.map(function (p) {
+        return "<tr><td>" + esc(p.sku) + "</td><td>" + esc(p.asin || "") + "</td><td>" + esc((p.title || "").slice(0, 60)) + "</td><td>" + (p.cogs_eur == null ? '<span class="miss">fehlt</span>' : esc(p.cogs_eur)) + "</td><td>" +
+          (p.len_cm ? esc([p.len_cm, p.wid_cm, p.hei_cm].join(" × ")) : "–") + "</td><td>" + (p.weight_g || "–") + "</td><td>" + (p.own_fee ? esc(JSON.stringify(p.own_fee)) : "–") + "</td></tr>";
+      }).join("") + "</table>";
+    $("#main").innerHTML = h;
+    $("#csvgo").onclick = function () { api("/api/products/csv", { csv: $("#csv").value }).then(function (j) { toast(j.saved + " Produkte gespeichert"); render(); }).catch(function (e) { toast(e.message); }); };
+  });
+}
+
+// ---------------- Abruf & Einstellungen ----------------
+function viewRun() {
+  return Promise.all([api("/api/inbox"), api("/api/log"), api("/api/config")]).then(function (res) {
+    var s = S.status, inbox = res[0].inbox, log = res[1].log, cfg = res[2];
+    var run = s.run;
+    var h = '<div class="bar"><h2>Abruf</h2><span class="sub">Automatisch jeden Freitag 06:00 Uhr, Mail an Freitagmorgen bei Bedarf</span></div><div class="card">' +
+      "<div>Amazon-Schnittstelle: " + (s.configured.spapi ? '<span class="ok">verbunden</span>' : '<span class="miss">Zugangsdaten fehlen</span>') +
+      " · Mail: " + (s.configured.mail ? '<span class="ok">eingerichtet</span>' : '<span class="miss">RESEND_API_KEY fehlt</span>') +
+      " · Belegspeicher: " + (s.configured.belege ? '<span class="ok">ok</span>' : '<span class="miss">R2 fehlt</span>') + "</div>" +
+      (run ? '<div style="margin-top:8px">' + (run.done ? "Letzter Lauf fertig am " + esc((run.finished || "").replace("T", " ").slice(0, 16)) : "Lauf läuft seit " + esc(run.started.replace("T", " ").slice(0, 16)) + ": " + run.fertig + " von " + run.total + " Teilschritten erledigt (Amazon liefert Berichte mit Verzögerung, das kann bis zu 1–2 Stunden dauern)") + "</div>" +
+        (run.fehler.length ? '<div class="small miss">Fehlgeschlagen: ' + run.fehler.map(esc).join("<br>") + "</div>" : "") : "") +
+      '<div class="row"><button class="b main" id="runnow"' + (s.configured.spapi ? "" : " disabled") + '>Jetzt abrufen</button><button class="b sec" id="evalnow">Fälle neu berechnen</button><button class="b sec" id="testmail">Test-Mail</button><button class="b sec" id="digest">Wochen-Mail jetzt senden</button></div></div>';
+    h += '<div class="bar" style="margin-top:22px"><h2>Helium-10-Fälle übernehmen</h2></div><div class="card"><div class="small">Den Export aus Helium 10 (Claim Cases → Export Data) als CSV-Text einfügen. Alle darin genannten Sendungen, Bestellungen und FNSKUs werden nicht noch einmal vorgeschlagen.</div>' +
+      '<textarea id="h10" style="width:100%;min-height:90px;margin-top:6px"></textarea><div class="row"><button class="b sec" id="h10go">Importieren</button></div></div>';
+    h += '<div class="bar" style="margin-top:22px"><h2>Regeln</h2></div><div class="card"><div class="row">' +
+      "Mindestbetrag € <input id='r_min' value='" + cfg.rules.minAmountEur + "' style='width:70px'> " +
+      "Wartezeit Lagerverlust (Tage) <input id='r_wait' value='" + cfg.rules.lostWaitDays + "' style='width:60px'> " +
+      "Codes verloren <input id='r_lost' value='" + esc(cfg.rules.lostCodes.join(",")) + "' style='width:70px'> " +
+      "Codes beschädigt <input id='r_dmg' value='" + esc(cfg.rules.damagedCodes.join(",")) + "' style='width:90px'> " +
+      "GBP→EUR <input id='r_gbp' value='" + cfg.rules.fx.GBP + "' style='width:60px'>" +
+      '</div><div class="row"><button class="b sec" id="cfgsave">Regeln speichern</button></div></div>';
+    h += '<div class="bar" style="margin-top:22px"><h2>Posteingang</h2><span class="sub">Weitergeleitete Amazon-Mails (faelle@edquadrat.com) – hier steht auch der Gmail-Bestätigungscode</span></div>' +
+      (inbox.length ? '<table class="t" style="background:#fff">' + inbox.map(function (m) { return "<tr><td>" + esc(m.ts.slice(0, 16).replace("T", " ")) + "</td><td>" + esc(m.subject) + "<div class='small'>" + esc(m.snippet.slice(0, 220)) + "</div></td><td>" + esc(m.case_id || "") + "</td><td>" + esc(m.verdict) + "</td></tr>"; }).join("") + "</table>" : '<div class="empty">Noch keine Mails.</div>');
+    h += '<div class="bar" style="margin-top:22px"><h2>Protokoll</h2></div><pre class="log">' + log.map(function (l) { return esc(l.ts.slice(0, 19).replace("T", " ") + "  [" + l.level + "]  " + l.msg); }).join("\n") + "</pre>";
+    $("#main").innerHTML = h;
+    function btn(id, fn) { var b = $(id); if (b) b.onclick = function () { b.disabled = true; fn().then(function (m) { toast(m); render(); }).catch(function (e) { b.disabled = false; toast(e.message); }); }; }
+    btn("#runnow", function () { return api("/api/run/start", {}).then(function () { return "Abruf gestartet – läuft im Hintergrund weiter"; }); });
+    btn("#evalnow", function () { return api("/api/run/evaluate", {}).then(function (r) { return r.neu + " neue, " + r.aktualisiert + " aktualisierte Fälle"; }); });
+    btn("#testmail", function () { return api("/api/testmail", {}).then(function (r) { return "Test-Mail an " + r.an + " gesendet"; }); });
+    btn("#digest", function () { return api("/api/digest", {}).then(function () { return "Wochen-Mail gesendet"; }); });
+    btn("#h10go", function () { return api("/api/import/h10", { csv: $("#h10").value }).then(function (r) { return r.imported + " Helium-10-Fälle übernommen"; }); });
+    btn("#cfgsave", function () {
+      function list(v) { return v.split(/[\s,;]+/).filter(Boolean); }
+      return api("/api/config", { rules: { minAmountEur: Number($("#r_min").value.replace(",", ".")), lostWaitDays: Number($("#r_wait").value), lostCodes: list($("#r_lost").value), damagedCodes: list($("#r_dmg").value), fx: { GBP: Number($("#r_gbp").value.replace(",", ".")) } } })
+        .then(function () { return "Regeln gespeichert"; });
+    });
+  });
+}
+
+render();
+</script>
+</body></html>

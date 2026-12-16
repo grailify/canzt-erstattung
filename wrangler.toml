@@ -1,0 +1,36 @@
+# Cloudflare-Konfiguration fuer das Canzt Erstattungs-Tool
+name = "canzt-erstattung"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+
+# Freitag 05:00 UTC (= 06:00 Uhr deutscher Winterzeit) startet der Wochenlauf.
+# Alle 10 Minuten wird ein laufender Abruf weiterbearbeitet (Amazon erlaubt nur wenige Berichte pro Minute).
+[triggers]
+crons = ["0 5 * * 5", "*/10 * * * *"]
+
+# Rechenzeit pro Aufruf (nur im Tarif Workers Paid wirksam)
+[limits]
+cpu_ms = 120000
+
+[[d1_databases]]
+binding = "DB"
+database_name = "canzt-erstattung"
+database_id = "c5d9e2dc-8136-46e5-8a99-439029383061"
+
+[[r2_buckets]]
+binding = "BELEGE"
+bucket_name = "canzt-erstattung-belege"
+
+[vars]
+# 1 = Beispielfaelle anzeigen, solange die SP-API noch nicht eingerichtet ist
+DEMO = "1"
+# Empfaenger der Freitags-Mail
+NOTIFY_EMAIL = "admin@grailify.com"
+NOTIFY_FROM = "Canzt Erstattung <onboarding@resend.dev>"
+# Adresse des Tools (fuer Links in den Mails)
+TOOL_URL = "https://erstattung.edquadrat.com"
+# Seller-Central-Domain fuer Links (EU-Konto)
+SELLER_CENTRAL = "https://sellercentral.amazon.de"
+# Cloudflare Access (Login-Schutz) – AUD wird nach Schritt 8 eingetragen
+ACCESS_TEAM_DOMAIN = "rough-dew-18af.cloudflareaccess.com"
+ACCESS_AUD = "BITTE_AUD_EINTRAGEN"
