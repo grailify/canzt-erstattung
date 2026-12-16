@@ -32,13 +32,14 @@ export async function digestContent(env) {
       AND (NOT EXISTS (SELECT 1 FROM documents d WHERE d.shipment_id = c.ref AND d.kind = 'pod')
         OR NOT EXISTS (SELECT 1 FROM invoice_shipments i WHERE i.shipment_id = c.ref))`);
   const rueckfragen = await all(env, "SELECT * FROM cases WHERE status = 'rueckfrage' AND demo = 0");
+  const haengen = await all(env, "SELECT * FROM cases WHERE status = 'eingereicht' AND demo = 0 AND submitted_at < datetime('now','-14 days') ORDER BY submitted_at");
   const erstattet = await all(env, "SELECT * FROM cases WHERE status = 'erstattet' AND demo = 0 AND reimbursed_at >= date('now','-8 days')");
-  return { neu, eilig, ohneBelege, rueckfragen, erstattet };
+  return { neu, eilig, ohneBelege, rueckfragen, haengen, erstattet };
 }
 
 export async function sendDigest(env, { force = false } = {}) {
   const d = await digestContent(env);
-  const todo = d.neu.length + d.eilig.length + d.ohneBelege.length + d.rueckfragen.length;
+  const todo = d.neu.length + d.eilig.length + d.ohneBelege.length + d.rueckfragen.length + d.haengen.length;
   if (!todo && !force) { await log(env, "info", "Freitags-Mail: nichts zu tun, keine Mail verschickt"); return { sent: false }; }
   const row = (c, extra = "") => `<tr><td style="padding:6px 8px;border-bottom:1px solid #eee">${esc(TYPE_LABEL[c.type])}<br><span style="color:#777">${esc(c.mp)} · ${esc(c.ref)}</span></td>
     <td style="padding:6px 8px;border-bottom:1px solid #eee">${esc(c.title || c.sku || "")}</td>
@@ -54,6 +55,7 @@ export async function sendDigest(env, { force = false } = {}) {
     ${block("Frist läuft in 14 Tagen oder weniger ab", d.eilig)}
     ${block("Inbound-Fälle: Belege fehlen", d.ohneBelege, (c) => row(c, "<br><b>Zustellnachweis oder Rechnung hochladen</b>"))}
     ${block("Amazon hat nachgefragt", d.rueckfragen, (c) => row(c, c.amazon_case_id ? `<br>Fall ${esc(c.amazon_case_id)}` : ""))}
+    ${block("Seit über 14 Tagen eingereicht, noch keine Erstattung – bitte in Seller Central nachsehen", d.haengen, (c) => row(c, `<br>Fall ${esc(c.amazon_case_id)}, eingereicht ${esc((c.submitted_at || "").slice(0, 10))}`))}
     ${block("Diese Woche erstattet", d.erstattet, (c) => row(c, `<br>erstattet: ${eur(c.reimbursed_eur)}`))}
     ${env.TOOL_URL ? `<p style="margin-top:22px"><a href="${esc(env.TOOL_URL)}" style="background:#a8752b;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;display:inline-block">Zum Erstattungs-Tool</a></p>` : ""}
   </div>`;

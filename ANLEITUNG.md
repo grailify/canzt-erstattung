@@ -53,9 +53,9 @@
    - Im Worker unter *Domains & Routes* die Adresse `erstattung.edquadrat.com` hinzufügen.
    - **Cloudflare Access** aktivieren, Regel *Emails: admin@grailify.com*.
    - Den **AUD-Tag** an Claude schicken. Er kommt in `wrangler.toml` (`ACCESS_AUD`).
-5. **Amazon-Mails weiterleiten**:
-   - *edquadrat.com → Email → Email Routing*: Adresse `faelle@edquadrat.com` → **Send to a Worker** → `canzt-erstattung`.
-   - In admin@grailify.com eine Weiterleitung an faelle@edquadrat.com einrichten, gefiltert auf Mails von Amazon Seller Support.
+5. **Optional – Amazon-Mails weiterleiten** (derzeit nicht eingerichtet: Rückfragen/Ablehnungen setzt ihr per Hand, Erstattungen erkennt das Tool über den Erstattungsbericht; die Freitags-Mail listet Fälle, die seit über 14 Tagen ohne Erstattung eingereicht sind). Falls später gewünscht, **nicht** die Hauptdomain nehmen (edquadrat.com hat eigene Postfächer), sondern eine Subdomain wie `post.edquadrat.com`:
+   - *edquadrat.com → Email → Email Routing*: Adresse `faelle@post.edquadrat.com` → **Send to a Worker** → `canzt-erstattung`.
+   - In admin@grailify.com eine Weiterleitung an faelle@post.edquadrat.com einrichten, gefiltert auf Mails von Amazon Seller Support.
    - Der Bestätigungscode von Gmail erscheint im Tool unter *Abruf & Einstellungen → Posteingang*.
 6. **Umstellen auf echte Daten**:
    - In `wrangler.toml` `DEMO = "0"` setzen. Claude macht das.
