@@ -69,7 +69,7 @@ export async function tick(env, budgetMs = 8 * 60e3) {
       if (job.kind === "refunds") { await doRefunds(env, job); }
       else if (job.kind === "inbound") { await doInbound(env, job); }
       else if (job.st === "pending") {
-        if (created >= 10) continue; // Amazon: nur wenige neue Berichte pro Minute
+        if (created >= 8) continue; // Amazon: etwa ein neuer Bericht pro Minute
         const mpId = MARKETPLACES[job.mp].id;
         const withDates = job.kind !== "fees";
         job.reportId = await createReport(env, REPORTS[job.kind], [mpId], withDates ? job.s + "T00:00:00Z" : null, withDates ? job.e + "T00:00:00Z" : null);
@@ -84,8 +84,15 @@ export async function tick(env, budgetMs = 8 * 60e3) {
         else if (r.processingStatus === "FATAL") { job.st = "failed"; job.err = "Amazon konnte den Bericht nicht erstellen"; }
       }
     } catch (e) {
-      job.tries = (job.tries || 0) + 1;
       job.err = e.message;
+      if (e.status === 429) {
+        // Drosselung durch Amazon: kein Fehlversuch, in diesem Durchlauf keine neuen Berichte mehr
+        if (job.st === "pending") created = 99;
+        await setSetting(env, "run", run);
+        continue;
+      }
+      if (/TTL|next token/i.test(e.message)) { job.next = null; await setSetting(env, "run", run); continue; } // Seiten-Token abgelaufen: Zeitraum neu beginnen
+      job.tries = (job.tries || 0) + 1;
       if (job.tries >= 5) job.st = "failed";
       await log(env, "fehler", `${job.kind} ${job.mp || ""} ${job.s || ""}: ${e.message}`);
       if (/LWA|Berechtigung/.test(e.message)) break;
@@ -172,7 +179,8 @@ async function ingest(env, job, rows) {
 }
 
 async function doRefunds(env, job) {
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 200; i++) {
+    if (i > 0 && !env.TEST_SPAPI_URL) await new Promise((r) => setTimeout(r, 2100));
     const { events, shipments, next } = await refundEvents(env, job.s + "T00:00:00Z", job.e + "T00:00:00Z", job.next);
     const st = [];
     // Versandgebuehr (FBA) je Bestellung und SKU

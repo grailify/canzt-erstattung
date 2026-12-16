@@ -29,15 +29,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function sp(env, method, path, { query, body } = {}) {
   const url = new URL(endpoint(env) + path);
   for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== null) url.searchParams.set(k, Array.isArray(v) ? v.join(",") : v);
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const r = await fetch(url, {
       method,
       headers: { "x-amz-access-token": await accessToken(env), "Content-Type": "application/json", "User-Agent": "canzt-erstattung/1.0 (Language=JavaScript)" },
       body: body ? JSON.stringify(body) : undefined,
     });
     if (r.status === 429 || r.status >= 500) {
-      if (attempt === 3) throw new ToolError(`Amazon antwortet mit HTTP ${r.status} (${path}). Der nächste Durchlauf versucht es erneut.`);
-      await sleep(env.TEST_SPAPI_URL ? 10 : 2000 * (attempt + 1));
+      if (attempt === 4) { const e = new ToolError(`Amazon antwortet mit HTTP ${r.status} (${path}). Der nächste Durchlauf versucht es erneut.`); e.status = r.status; throw e; }
+      await sleep(env.TEST_SPAPI_URL ? 10 : 3000 * (attempt + 1));
       continue;
     }
     const text = await r.text();
@@ -45,7 +45,7 @@ export async function sp(env, method, path, { query, body } = {}) {
     if (!r.ok) {
       const msg = (j.errors || []).map((e) => `${e.code}: ${e.message}`).join("; ") || text.slice(0, 300);
       if (r.status === 403) throw new ToolError(`Keine Berechtigung bei Amazon für ${path} (${msg}). Prüfen, ob die App die nötige Rolle hat und autorisiert ist.`);
-      throw new ToolError(`Amazon-Fehler HTTP ${r.status} bei ${path}: ${msg}`);
+      const e = new ToolError(`Amazon-Fehler HTTP ${r.status} bei ${path}: ${msg}`); e.status = r.status; throw e;
     }
     return j;
   }
