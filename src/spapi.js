@@ -95,6 +95,15 @@ export async function listShipments(env, marketplaceId, after, before, nextToken
   return { shipments: j.payload?.ShipmentData || [], next: j.payload?.NextToken || null };
 }
 
+// Artikel aller Sendungen, die im Zeitraum aktualisiert wurden (jede Zeile enthaelt die ShipmentId)
+export async function shipmentItemsByDate(env, marketplaceId, after, before, nextToken) {
+  const query = nextToken
+    ? { QueryType: "NEXT_TOKEN", NextToken: nextToken, MarketplaceId: marketplaceId }
+    : { QueryType: "DATE_RANGE", LastUpdatedAfter: after, LastUpdatedBefore: before, MarketplaceId: marketplaceId };
+  const j = await sp(env, "GET", "/fba/inbound/v0/shipmentItems", { query });
+  return { items: j.payload?.ItemData || [], next: j.payload?.NextToken || null };
+}
+
 export async function shipmentItems(env, marketplaceId, shipmentId) {
   const items = [];
   let next = null;

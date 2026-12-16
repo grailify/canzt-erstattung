@@ -56,8 +56,10 @@ function mock(req, res) {
       const mp = u.searchParams.get("MarketplaceId");
       return J({ payload: { ShipmentData: mp === "A1PA6795UKMFR9" ? [{ ShipmentId: "FBA15TEST01", ShipmentName: "Palette", ShipmentStatus: "CLOSED", DestinationFulfillmentCenterId: "DTM2" }] : [] } });
     }
-    if (u.pathname === "/fba/inbound/v0/shipments/FBA15TEST01/items")
-      return J({ payload: { ItemData: [{ SellerSKU: "VF-YYPT-44CS", FulfillmentNetworkSKU: "X000AAA111", QuantityShipped: 240, QuantityReceived: 216 }] } });
+    if (u.pathname === "/fba/inbound/v0/shipmentItems") {
+      const mp = u.searchParams.get("MarketplaceId");
+      return J({ payload: { ItemData: mp === "A1PA6795UKMFR9" ? [{ ShipmentId: "FBA15TEST01", SellerSKU: "VF-YYPT-44CS", FulfillmentNetworkSKU: "X000AAA111", QuantityShipped: 240, QuantityReceived: 216 }] : [] } });
+    }
     J({ errors: [{ code: "NotFound", message: u.pathname }] }, 404);
   });
 }
@@ -119,7 +121,7 @@ test("Freitagslauf: Berichte abholen, Fälle erkennen, Mail senden", async () =>
   assert.ok(mail, "Freitags-Mail verschickt");
   assert.match(JSON.parse(mail.body).subject, /3 neue Fälle/);
   // Berichte wurden fuer DE und UK in 30-Tage-Fenstern angefordert
-  assert.ok(calls.filter((c) => c.path === "/reports/2021-06-30/reports" && c.method === "POST").length >= 20);
+  assert.ok(calls.filter((c) => c.path === "/reports/2021-06-30/reports" && c.method === "POST").length >= 10);
 });
 
 test("Freigeben, einreichen, Amazon-Mail und Erstattungsabgleich", async () => {

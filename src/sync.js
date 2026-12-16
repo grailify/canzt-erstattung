@@ -1,7 +1,7 @@
 // Wochenlauf: Berichte bei Amazon anfordern, abholen, speichern, Faelle erkennen
 import { ToolError, now, log, getSetting, setSetting, batchRun, all } from "./db.js";
 import { MARKETPLACES, mpCode, parseTsv, num, day, regionOf, addDays, today } from "./amazon.js";
-import { spapiConfigured, createReport, getReport, downloadReport, refundEvents, listShipments, shipmentItems } from "./spapi.js";
+import { spapiConfigured, createReport, getReport, downloadReport, refundEvents, listShipments, shipmentItemsByDate } from "./spapi.js";
 import { detectCases, mergeRules, DEFAULT_RULES } from "./detect.js";
 import { sendDigest } from "./mail.js";
 
@@ -45,7 +45,8 @@ export async function startRun(env, trigger) {
   const from = addDays(to, -(initial ? cfg.initialDays : cfg.weeklyDays));
   const jobs = [];
   for (const mp of cfg.reportMarketplaces) {
-    for (const kind of ["ledger", "reimb", "returns"]) for (const [s, e] of windows(from, to)) jobs.push({ kind, mp, s, e, st: "pending" });
+    jobs.push({ kind: "ledger", mp, s: from, e: to, st: "pending" }); // ein Bericht fuer den ganzen Zeitraum
+    for (const kind of ["reimb", "returns"]) for (const [s, e] of windows(from, to, 90)) jobs.push({ kind, mp, s, e, st: "pending" });
   }
   for (const mp of cfg.feeMarketplaces) jobs.push({ kind: "fees", mp, st: "pending" });
   for (const [s, e] of windows(from, to)) jobs.push({ kind: "refunds", s, e, st: "pending" });
@@ -223,29 +224,47 @@ async function doRefunds(env, job, deadline = Infinity) {
 
 async function doInbound(env, job, deadline = Infinity) {
   const mpId = MARKETPLACES[job.mp].id;
-  for (let i = 0; i < 20; i++) {
-    if (Date.now() > deadline) return;
-    const { shipments, next } = await listShipments(env, mpId, job.s + "T00:00:00Z", job.e + "T23:59:59Z", job.next);
-    for (const s of shipments) {
-      if (Date.now() > deadline) return; // naechster Durchlauf macht weiter (bekannte Sendungen werden uebersprungen)
-      const prev = await env.DB.prepare("SELECT * FROM shipments WHERE id = ?").bind(s.ShipmentId).first();
-      let items = prev ? JSON.parse(prev.items) : [];
-      // bereits vollstaendig bekannte, abgeschlossene Sendungen nicht erneut abfragen
-      const known = prev && prev.status === s.ShipmentStatus && ["CLOSED", "CANCELLED", "DELETED"].includes(s.ShipmentStatus) && items.length;
-      if (!known && !["WORKING", "CANCELLED", "DELETED"].includes(s.ShipmentStatus)) {
-        if (!env.TEST_SPAPI_URL) await new Promise((r) => setTimeout(r, 700));
-        items = (await shipmentItems(env, mpId, s.ShipmentId)).map((it) => ({
-          sku: it.SellerSKU, fnsku: it.FulfillmentNetworkSKU, shipped: it.QuantityShipped || 0, received: it.QuantityReceived || 0,
-        }));
+  const after = job.s + "T00:00:00Z", before = job.e + "T23:59:59Z";
+  // 1) Sendungskoepfe (Status, Lager, Name)
+  if (!job.phase || job.phase === "heads") {
+    for (let i = 0; i < 50; i++) {
+      if (Date.now() > deadline) return;
+      const { shipments, next } = await listShipments(env, mpId, after, before, job.next);
+      for (const s of shipments) {
+        const prev = await env.DB.prepare("SELECT first_seen, closed_seen, items FROM shipments WHERE id = ?").bind(s.ShipmentId).first();
+        const closed = s.ShipmentStatus === "CLOSED" ? prev?.closed_seen || now() : prev?.closed_seen || null;
+        await env.DB.prepare(`INSERT INTO shipments (id, name, status, fc, mp, first_seen, closed_seen, updated, items) VALUES (?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(id) DO UPDATE SET name=excluded.name, status=excluded.status, fc=excluded.fc, closed_seen=excluded.closed_seen, updated=excluded.updated`)
+          .bind(s.ShipmentId, s.ShipmentName || null, s.ShipmentStatus, s.DestinationFulfillmentCenterId || null, job.mp, prev?.first_seen || now(), closed, now(), prev?.items || "[]").run();
       }
-      const closed = s.ShipmentStatus === "CLOSED" ? prev?.closed_seen || now() : prev?.closed_seen || null;
-      await env.DB.prepare(`INSERT INTO shipments (id, name, status, fc, mp, first_seen, closed_seen, updated, items) VALUES (?,?,?,?,?,?,?,?,?)
-        ON CONFLICT(id) DO UPDATE SET name=excluded.name, status=excluded.status, fc=excluded.fc, closed_seen=excluded.closed_seen, updated=excluded.updated, items=excluded.items`)
-        .bind(s.ShipmentId, s.ShipmentName || null, s.ShipmentStatus, s.DestinationFulfillmentCenterId || null, job.mp, prev?.first_seen || now(), closed, now(), JSON.stringify(items)).run();
+      job.rows = (job.rows || 0) + shipments.length;
+      job.next = next;
+      if (!next) break;
+      if (!env.TEST_SPAPI_URL) await new Promise((r) => setTimeout(r, 600));
     }
-    job.rows = (job.rows || 0) + shipments.length;
+    if (job.next) return;
+    job.phase = "items";
+  }
+  // 2) Artikel aller Sendungen im Zeitraum (eine Abfrage fuer viele Sendungen)
+  for (let i = 0; i < 100; i++) {
+    if (Date.now() > deadline) return;
+    const { items, next } = await shipmentItemsByDate(env, mpId, after, before, job.next);
+    const byShip = new Map();
+    for (const it of items) {
+      if (!it.ShipmentId) continue;
+      if (!byShip.has(it.ShipmentId)) byShip.set(it.ShipmentId, []);
+      byShip.get(it.ShipmentId).push({ sku: it.SellerSKU, fnsku: it.FulfillmentNetworkSKU, shipped: it.QuantityShipped || 0, received: it.QuantityReceived || 0 });
+    }
+    for (const [id, list] of byShip) {
+      const prev = await env.DB.prepare("SELECT items FROM shipments WHERE id = ?").bind(id).first();
+      if (!prev) continue;
+      const merged = new Map(JSON.parse(prev.items || "[]").map((x) => [x.sku, x]));
+      for (const x of list) merged.set(x.sku, x);
+      await env.DB.prepare("UPDATE shipments SET items = ?, updated = ? WHERE id = ?").bind(JSON.stringify([...merged.values()]), now(), id).run();
+    }
     job.next = next;
     if (!next) { job.st = "done"; return; }
+    if (!env.TEST_SPAPI_URL) await new Promise((r) => setTimeout(r, 600));
   }
 }
 
