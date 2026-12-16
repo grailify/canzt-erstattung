@@ -62,6 +62,7 @@ export async function tick(env, budgetMs = 8 * 60e3) {
   if (!run || run.done) return null;
   const t0 = Date.now();
   let created = 0;
+  const throttled = [];
   for (const job of run.jobs) {
     if (Date.now() - t0 > budgetMs) break;
     if (job.st === "done" || job.st === "failed") continue;
@@ -87,7 +88,8 @@ export async function tick(env, budgetMs = 8 * 60e3) {
       job.err = e.message;
       if (e.status === 429) {
         // Drosselung durch Amazon: kein Fehlversuch, in diesem Durchlauf keine neuen Berichte mehr
-        if (job.st === "pending") created = 99;
+        throttled.push(`${job.kind} ${job.mp || ""}`.trim());
+        if (job.st === "pending" && !["refunds", "inbound"].includes(job.kind)) created = 99;
         await setSetting(env, "run", run);
         continue;
       }
@@ -100,6 +102,8 @@ export async function tick(env, budgetMs = 8 * 60e3) {
     await setSetting(env, "run", run);
   }
   const open = run.jobs.filter((j) => j.st !== "done" && j.st !== "failed").length;
+  await setSetting(env, "last_tick", { ts: now(), open, created, throttled, ms: Date.now() - t0 });
+  if (throttled.length) await log(env, "info", `Amazon drosselt (${throttled.join(", ")}) – nächster Versuch in 10 Minuten. Offen: ${open}`);
   if (!open) await finishRun(env, run);
   else await setSetting(env, "run", run);
   return run;
@@ -221,7 +225,10 @@ async function doInbound(env, job) {
     for (const s of shipments) {
       const prev = await env.DB.prepare("SELECT * FROM shipments WHERE id = ?").bind(s.ShipmentId).first();
       let items = prev ? JSON.parse(prev.items) : [];
-      if (!["WORKING", "CANCELLED", "DELETED"].includes(s.ShipmentStatus)) {
+      // bereits vollstaendig bekannte, abgeschlossene Sendungen nicht erneut abfragen
+      const known = prev && prev.status === s.ShipmentStatus && ["CLOSED", "CANCELLED", "DELETED"].includes(s.ShipmentStatus) && items.length;
+      if (!known && !["WORKING", "CANCELLED", "DELETED"].includes(s.ShipmentStatus)) {
+        if (!env.TEST_SPAPI_URL) await new Promise((r) => setTimeout(r, 700));
         items = (await shipmentItems(env, mpId, s.ShipmentId)).map((it) => ({
           sku: it.SellerSKU, fnsku: it.FulfillmentNetworkSKU, shipped: it.QuantityShipped || 0, received: it.QuantityReceived || 0,
         }));
