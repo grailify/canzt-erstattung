@@ -61,6 +61,15 @@ export async function startRun(env, trigger) {
 export async function tick(env, budgetMs = 8 * 60e3) {
   const run = await getSetting(env, "run");
   if (!run || run.done) return null;
+  // Sperre: nie zwei Durchlaeufe gleichzeitig
+  const lock = await getSetting(env, "tick_lock");
+  if (lock && Date.now() - lock < budgetMs + 90e3) return run;
+  await setSetting(env, "tick_lock", Date.now());
+  // Haengt ein Teilschritt laenger als 6 Stunden (z. B. dauerhafte Drosselung), wird er uebersprungen,
+  // damit die Faelle trotzdem berechnet werden. Der naechste Freitagslauf holt die Daten nach.
+  if (Date.now() - Date.parse(run.started) > 6 * 3600e3) {
+    for (const j of run.jobs) if (j.st !== "done" && j.st !== "failed") { j.st = "failed"; j.err = `übersprungen nach 6 Stunden: ${j.err || "keine Antwort von Amazon"}`; }
+  }
   // Aeltere Laeufe: offene Bestandsprotokoll-Monate je Marktplatz zu einem Bericht zusammenfassen
   for (const mp of [...new Set(run.jobs.filter((j) => j.kind === "ledger" && j.st === "pending").map((j) => j.mp))]) {
     const open = run.jobs.filter((j) => j.kind === "ledger" && j.mp === mp && j.st === "pending");
@@ -117,6 +126,7 @@ export async function tick(env, budgetMs = 8 * 60e3) {
   if (throttled.length) await log(env, "info", `Amazon drosselt (${throttled.join(", ")}) – nächster Versuch in 10 Minuten. Offen: ${open}`);
   if (!open) await finishRun(env, run);
   else await setSetting(env, "run", run);
+  await setSetting(env, "tick_lock", 0);
   return run;
 }
 
