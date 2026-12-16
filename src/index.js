@@ -299,7 +299,8 @@ export default {
       }
       await tick(env);
     };
-    ctx.waitUntil(job().catch((e) => log(env, "fehler", "Cron: " + e.message)));
+    // Kein waitUntil: der Cron-Aufruf laeuft so lange, bis der Durchlauf fertig ist (max. 15 Minuten)
+    await job().catch((e) => log(env, "fehler", "Cron: " + (e.stack || e.message)));
   },
 
   // Weitergeleitete Amazon-Mails (Cloudflare Email Routing → dieser Worker)

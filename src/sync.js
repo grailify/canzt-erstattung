@@ -61,14 +61,16 @@ export async function tick(env, budgetMs = 8 * 60e3) {
   const run = await getSetting(env, "run");
   if (!run || run.done) return null;
   const t0 = Date.now();
+  const deadline = t0 + budgetMs;
   let created = 0;
   const throttled = [];
+  await setSetting(env, "last_tick", { ts: now(), phase: "gestartet" });
   for (const job of run.jobs) {
     if (Date.now() - t0 > budgetMs) break;
     if (job.st === "done" || job.st === "failed") continue;
     try {
-      if (job.kind === "refunds") { await doRefunds(env, job); }
-      else if (job.kind === "inbound") { await doInbound(env, job); }
+      if (job.kind === "refunds") { await doRefunds(env, job, deadline); }
+      else if (job.kind === "inbound") { await doInbound(env, job, deadline); }
       else if (job.st === "pending") {
         if (created >= 8) continue; // Amazon: etwa ein neuer Bericht pro Minute
         const mpId = MARKETPLACES[job.mp].id;
@@ -182,8 +184,9 @@ async function ingest(env, job, rows) {
   return rows.length;
 }
 
-async function doRefunds(env, job) {
+async function doRefunds(env, job, deadline = Infinity) {
   for (let i = 0; i < 200; i++) {
+    if (Date.now() > deadline) return;
     if (i > 0 && !env.TEST_SPAPI_URL) await new Promise((r) => setTimeout(r, 2100));
     const { events, shipments, next } = await refundEvents(env, job.s + "T00:00:00Z", job.e + "T00:00:00Z", job.next);
     const st = [];
@@ -218,11 +221,13 @@ async function doRefunds(env, job) {
   }
 }
 
-async function doInbound(env, job) {
+async function doInbound(env, job, deadline = Infinity) {
   const mpId = MARKETPLACES[job.mp].id;
   for (let i = 0; i < 20; i++) {
+    if (Date.now() > deadline) return;
     const { shipments, next } = await listShipments(env, mpId, job.s + "T00:00:00Z", job.e + "T23:59:59Z", job.next);
     for (const s of shipments) {
+      if (Date.now() > deadline) return; // naechster Durchlauf macht weiter (bekannte Sendungen werden uebersprungen)
       const prev = await env.DB.prepare("SELECT * FROM shipments WHERE id = ?").bind(s.ShipmentId).first();
       let items = prev ? JSON.parse(prev.items) : [];
       // bereits vollstaendig bekannte, abgeschlossene Sendungen nicht erneut abfragen

@@ -9,6 +9,10 @@ compatibility_date = "2026-09-01"
 crons = ["0 5 * * 5", "*/10 * * * *"]
 
 # Rechenzeit pro Aufruf (nur im Tarif Workers Paid wirksam)
+# Protokolle im Cloudflare-Dashboard (Workers → canzt-erstattung → Beobachtbarkeit)
+[observability]
+enabled = true
+
 [limits]
 cpu_ms = 120000
 
