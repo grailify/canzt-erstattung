@@ -81,6 +81,9 @@ function warehouseCases(kind, d, rules) {
 function returnCases(d, rules) {
   const refunds = new Map();
   for (const r of d.refunds) {
+    // Nur Erstattungen des Artikelpreises zaehlen. Betrag 0 heisst: nur Versandkosten o. Ae. erstattet,
+    // der Kunde behaelt den Artikel bezahlt – dafuer gibt es keine Erstattung von Amazon (geprueft 17.12.2026).
+    if (!(Math.abs(r.amount || 0) > 0)) continue;
     const k = `${r.order_id}|${r.sku}`;
     const x = refunds.get(k) || { order_id: r.order_id, sku: r.sku, qty: 0, amount: 0, currency: r.currency, mp: r.mp, day: r.day };
     x.qty += Math.abs(r.qty || 0) || 1;

@@ -180,3 +180,8 @@ test("Gebühr pro Bestellung ist standardmäßig aus", () => {
   const rows = Array.from({ length: 10 }, (_, i) => ({ order_id: "O" + i, day: "2026-11-0" + (i % 9 + 1), sku: "VF-1", mp: "DE", qty: 1, fee_unit: i < 2 ? 3.82 : 3.36, currency: "EUR" }));
   assert.equal(detectCases(base({ orderFees: rows })).filter((x) => x.type === "feeorder").length, 0);
 });
+
+test("Rücksendung: reine Versandkosten-Erstattung (Artikelbetrag 0) ist kein Fall", () => {
+  const d = base({ today: "2026-12-17", refunds: [{ day: "2026-10-01", order_id: "404-1", sku: "VF-1", qty: 1, amount: 0, currency: "EUR", mp: "IT" }] });
+  assert.equal(detectCases(d).filter((x) => x.type === "return").length, 0);
+});
