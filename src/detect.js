@@ -2,7 +2,7 @@
 import { addDays, daysBetween, regionOf } from "./amazon.js";
 
 export const DEFAULT_RULES = {
-  minAmountEur: 1,          // kleinere Faelle werden nicht angelegt
+  minAmountEur: 10,         // kleinere Faelle werden nicht angelegt (Edgar, 17.12.2026: Aufwand lohnt sich erst ab 10 EUR)
   lostWaitDays: 21,         // so lange warten, ob Amazon die Ware findet oder selbst erstattet
   claimWindowDays: 60,      // Frist Lager-Faelle: 60 Tage nach Verlust/Schaden
   returnsFromDays: 45,      // Ruecksendungen: fruehestens 45 Tage nach Kunden-Erstattung
@@ -41,25 +41,33 @@ function warehouseCases(kind, d, rules) {
     if (!groups.has(g)) groups.set(g, { region: a.region, fnsku: a.fnsku, events: [], offset: 0, sku: a.sku, asin: a.asin, title: a.title });
     const grp = groups.get(g);
     if (codes.includes(a.reason) && a.qty < 0) grp.events.push({ day: a.day, qty: -a.qty, fc: a.fc, country: a.country, ref: a.ref });
-    if (kind === "lost" && rules.foundCodes.includes(a.reason) && a.qty > 0) grp.offset += a.qty;
+    if (kind === "lost" && rules.foundCodes.includes(a.reason) && a.qty > 0) (grp.found ||= []).push({ day: a.day, qty: a.qty });
     grp.sku = grp.sku || a.sku; grp.asin = grp.asin || a.asin; grp.title = grp.title || a.title;
   }
   for (const r of d.reimbursements) {
     if (!reimbReasons.includes(String(r.reason || "").toLowerCase())) continue;
     const g = groups.get(`${regionOf(r.currency === "GBP" ? "GB" : "DE")}|${r.fnsku}`);
-    if (g) g.offset += r.qty_total || 0;
+    if (g) (g.credits ||= []).push({ day: r.day, qty: r.qty_total || 0 });
   }
   const out = [];
   for (const g of groups.values()) {
     if (!g.events.length) continue;
     g.events.sort((a, b) => a.day.localeCompare(b.day));
-    let pool = g.offset;
-    const open = [];
-    for (const e of g.events) {
-      const used = Math.min(pool, e.qty);
-      pool -= used;
-      if (e.qty - used > 0) open.push({ ...e, qty: e.qty - used });
+    // Gutschriften: Erstattungen (und bei Verlust Funde) – nur solche, die nicht vor dem Ereignis liegen.
+    const credits = [...(g.credits || []), ...(g.found || [])].map((c) => ({ ...c })).sort((a, b) => a.day.localeCompare(b.day));
+    const near = (a, b) => Math.abs(daysBetween(a, b)) <= 3;
+    const rest = g.events.map((e) => ({ ...e, left: e.qty }));
+    // 1. Runde: Gutschrift am selben Tag (+/- 3 Tage) – so bucht Amazon Lagerschaeden meist
+    for (const e of rest) for (const c of credits) {
+      if (!e.left) break;
+      if (c.qty > 0 && near(e.day, c.day)) { const t = Math.min(c.qty, e.left); c.qty -= t; e.left -= t; }
     }
+    // 2. Runde: spaetere Gutschriften der Reihe nach
+    for (const e of rest) for (const c of credits) {
+      if (!e.left) break;
+      if (c.qty > 0 && c.day >= addDays(e.day, -3)) { const t = Math.min(c.qty, e.left); c.qty -= t; e.left -= t; }
+    }
+    const open = rest.filter((e) => e.left > 0).map(({ left, ...e }) => ({ ...e, qty: left }));
     const claimable = open.filter((e) => daysBetween(e.day, d.today) >= rules.lostWaitDays && addDays(e.day, rules.claimWindowDays) >= d.today);
     if (!claimable.length) continue;
     const qty = claimable.reduce((s, e) => s + e.qty, 0);
@@ -71,7 +79,7 @@ function warehouseCases(kind, d, rules) {
       sku, fnsku: g.fnsku, asin: g.asin, title: g.title, qty,
       amount_eur: cogs ? round2(cogs * qty) : null, currency: "EUR",
       opens: claimable[0].day, deadline: addDays(claimable[0].day, rules.claimWindowDays),
-      details: { events: claimable, cogs_eur: cogs ?? null, offset_units: g.offset },
+      details: { events: claimable, cogs_eur: cogs ?? null },
     });
   }
   return out;
@@ -208,39 +216,53 @@ const toCm = (v, unit) => (/inch/i.test(unit || "") ? v * 2.54 : /^mm|millim/i.t
 const toG = (v, unit) => (/pound|lb/i.test(unit || "") ? v * 453.592 : /ounce|oz/i.test(unit || "") ? v * 28.3495 : /^kg|kilo/i.test(unit || "") ? v * 1000 : v);
 
 // Gebuehren: Amazon hat das Produkt groesser/schwerer vermessen als es ist.
-// Amazon misst einmal pro Lagernetz (EU bzw. UK) – daher ein Fall je SKU und Region, nicht je Marktplatz.
+// Ein Unterschied kostet nur Geld, wenn er das Produkt in eine teurere Groessen- oder Gewichtsstufe schiebt.
+// Stufen nach Amazons EU-Gebuehrenuebersicht (Umschlaege nach Artikelgewicht, Pakete nach Versandgewicht
+// = max(Gewicht, L*B*H/5000)). Gleiche Stufe = kein Fall (geprueft 17.12.2026: Spray, Reiniger Set, Black Box).
+const EU_TIERS = [
+  { name: "Leichter Umschlag", max: [33, 23, 2.5], g: 100, bands: [100] },
+  { name: "Standard-Umschlag", max: [33, 23, 2.5], g: 460, bands: [210, 460] },
+  { name: "Grosser Umschlag", max: [33, 23, 4], g: 960, bands: [960] },
+  { name: "Extragrosser Umschlag", max: [33, 23, 6], g: 960, bands: [960] },
+  { name: "Kleines Paket", max: [35, 25, 12], g: 3900, bands: [150, 400, 900, 1400, 1900, 3900], dim: true },
+  { name: "Standardpaket", max: [45, 34, 26], g: 11900, bands: [150, 400, 900, 1400, 1900, 2900, 3900, 5900, 8900, 11900], dim: true },
+];
+export function feeStep(dims, grams) {
+  const d = [...dims].sort((a, b) => b - a);
+  for (let i = 0; i < EU_TIERS.length; i++) {
+    const t = EU_TIERS[i];
+    if (d[0] > t.max[0] || d[1] > t.max[1] || d[2] > t.max[2] || grams > t.g) continue;
+    const w = t.dim ? Math.max(grams, (d[0] * d[1] * d[2]) / 5) : grams;
+    const b = t.bands.findIndex((x) => w <= x);
+    if (b < 0) continue;
+    return { tier: i, band: b, label: `${t.name} bis ${t.bands[b]} g`, rank: i * 100 + b };
+  }
+  return { tier: 99, band: 0, label: "Uebergroesse", rank: 9999 };
+}
+
 function feeCases(d, rules) {
   const byKey = new Map();
   for (const f of d.feePreview) {
     const p = d.products[f.sku];
-    if (!p || !p.weight_g) continue; // Masse sind optional: ohne Masse wird nur das Gewicht geprueft
-    const own = p.len_cm ? [p.len_cm, p.wid_cm || 0, p.hei_cm || 0].sort((a, b) => b - a) : [];
-    const amz = [f.longest, f.median, f.shortest].map((v) => toCm(v || 0, f.dim_unit)).sort((a, b) => b - a);
+    if (!p || !p.weight_g || !p.len_cm) continue; // ohne eigene Masse keine belastbare Aussage
+    const own = [p.len_cm, p.wid_cm || 0, p.hei_cm || 0];
+    const amz = [f.longest, f.median, f.shortest].map((v) => toCm(v || 0, f.dim_unit));
     const wAmz = toG(f.weight || 0, f.weight_unit);
-    const tooBig = amz.some((v, i) => own[i] && v > own[i] * (1 + rules.dimTolerancePct / 100));
-    const tooHeavy = wAmz > p.weight_g + rules.weightToleranceG;
-    if (!tooBig && !tooHeavy) continue;
+    if (!amz[0] || !wAmz) continue;
+    const sOwn = feeStep(own, p.weight_g), sAmz = feeStep(amz, wAmz);
+    if (sAmz.rank <= sOwn.rank) continue;
     const country = f.store;
     const region = country === "UK" ? "UK" : "EU";
     const units = d.unitsShipped[`${f.fnsku}|${country === "UK" ? "GB" : country}`] || 0;
-    const rawFee = p.own_fee ? (p.own_fee[country] ?? p.own_fee.default) : null;
-    const ownFee = rawFee != null && rawFee !== "" ? Number(rawFee) : null;
-    const amount = ownFee != null && f.fee ? round2(Math.max(0, toEur(f.fee - ownFee, f.currency, rules)) * units) : null;
     const k = `fee|${region}|${f.sku}`;
     const prev = byKey.get(k);
-    if (prev) {
-      prev.qty += units;
-      if (amount != null) prev.amount_eur = round2((prev.amount_eur || 0) + amount);
-      prev.details.units_90d = prev.qty;
-      prev.details.marketplaces.push(country);
-      continue;
-    }
+    if (prev) { prev.qty += units; prev.details.units_90d = prev.qty; prev.details.marketplaces.push(country); continue; }
     byKey.set(k, {
       key: k, type: "fee", region, mp: region === "UK" ? "UK" : "DE", ref: f.sku,
-      sku: f.sku, fnsku: f.fnsku, asin: f.asin, title: f.title, qty: units, amount_eur: amount, currency: "EUR",
+      sku: f.sku, fnsku: f.fnsku, asin: f.asin, title: f.title, qty: units, amount_eur: null, currency: "EUR",
       opens: d.today, deadline: null,
-      details: { amazon: { dims_cm: amz.map(round2), weight_g: Math.round(wAmz), size_tier: f.size_tier, fee: f.fee || null, currency: f.currency },
-        own: { dims_cm: own, weight_g: p.weight_g, fee: ownFee }, units_90d: units, marketplaces: [country], too_big: tooBig, too_heavy: tooHeavy },
+      details: { amazon: { dims_cm: amz.map(round2), weight_g: Math.round(wAmz), step: sAmz.label },
+        own: { dims_cm: own, weight_g: p.weight_g, step: sOwn.label }, units_90d: units, marketplaces: [country] },
     });
   }
   return [...byKey.values()];

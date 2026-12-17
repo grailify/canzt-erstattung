@@ -1,7 +1,9 @@
 // Tests der Fall-Erkennung, der Antragstexte, des Bericht-Parsers und der Mail-Auswertung
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectCases } from "../src/detect.js";
+import { detectCases as detectAll, feeStep } from "../src/detect.js";
+// Die meisten Tests pruefen die Erkennung an sich, daher hier ohne 10-Euro-Grenze
+const detectCases = (d, r) => detectAll(d, { minAmountEur: 1, ...(r || {}) });
 import { claimText, submitInfo } from "../src/claims.js";
 import { parseTsv, num, day, mpCode } from "../src/amazon.js";
 import { parseMail } from "../src/mail.js";
@@ -29,7 +31,7 @@ test("Lagerverlust: offene M-Buchungen nach Wartezeit werden ein Fall, Funde wer
 test("Lagerverlust: von Amazon bereits erstattete Einheiten zählen nicht", () => {
   const d = base({
     ledgerAdj: [{ day: "2026-11-01", fnsku: "X1", sku: "VF-1", reason: "M", qty: -2, region: "EU" }],
-    reimbursements: [{ reason: "Lost_Warehouse", fnsku: "X1", qty_total: 2, currency: "EUR" }],
+    reimbursements: [{ reason: "Lost_Warehouse", fnsku: "X1", day: "2026-11-25", qty_total: 2, currency: "EUR" }],
   });
   assert.equal(detectCases(d).filter((x) => x.type === "lost").length, 0);
 });
@@ -82,8 +84,9 @@ test("Zu niedrige Erstattung gegenüber Einstandskosten (inkl. GBP-Umrechnung)",
   assert.equal(c[0].region, "UK");
 });
 
-test("Gebühr: Amazon misst größer als tatsächlich", () => {
+test("Gebühr: Amazon-Maße schieben das Produkt in eine teurere Stufe", () => {
   const d = base({
+    products: { "VF-1": { cogs_eur: 4, len_cm: 22, wid_cm: 6.6, hei_cm: 5.5, weight_g: 455 } },
     feePreview: [{ sku: "VF-1", store: "DE", fnsku: "X1", longest: 24.1, median: 7.2, shortest: 7.0, dim_unit: "centimeters", weight: 0.52, weight_unit: "kilograms", fee: 4.21, currency: "EUR" }],
     unitsShipped: { "X1|DE": 140, "X1|FR": 60 },
   });
@@ -92,16 +95,28 @@ test("Gebühr: Amazon misst größer als tatsächlich", () => {
   assert.equal(c.length, 1, "ein Fall je SKU und Region");
   assert.equal(c[0].qty, 200);
   assert.deepEqual(c[0].details.marketplaces, ["DE", "FR"]);
+  assert.match(c[0].details.own.step, /Extragrosser Umschlag/);
+  assert.match(c[0].details.amazon.step, /Kleines Paket/);
 });
 
-test("Gebühr: ohne Maße wird nur das Gewicht geprüft", () => {
-  const d = base({
-    products: { "VF-1": { cogs_eur: 4, weight_g: 400 } },
-    feePreview: [{ sku: "VF-1", store: "DE", fnsku: "X1", longest: 30, median: 9, shortest: 9, dim_unit: "cm", weight: 405, weight_unit: "grams", fee: 4.21, currency: "EUR" }],
-  });
-  assert.equal(detectCases(d).filter((x) => x.type === "fee").length, 0);
-  d.feePreview[0].weight = 520;
-  assert.equal(detectCases(d).filter((x) => x.type === "fee").length, 1);
+test("Gebühr: Abweichung in derselben Stufe ist kein Fall (echte Fälle vom 17.12.2026)", () => {
+  const cases = [
+    // Spray: Amazon 19,9x6,1x5,9 / 300 g, eigene Hoehe faelschlich 4,2
+    { own: [19.9, 6.1, 4.2, 300], amz: [19.9, 6.1, 5.9, 300] },
+    // Reiniger Set: Amazon 22,2x18x4,5 / 240 g, eigen 20,2x16,2x4,9 / 270 g
+    { own: [20.2, 16.2, 4.9, 270], amz: [22.2, 18, 4.5, 240] },
+    // Black Box: gleiche Masse, Amazon 1210 g statt 1150 g
+    { own: [30.7, 26.2, 6.6, 1150], amz: [30.7, 26.2, 6.6, 1210] },
+  ];
+  for (const x of cases) {
+    const d = base({
+      products: { "VF-1": { cogs_eur: 4, len_cm: x.own[0], wid_cm: x.own[1], hei_cm: x.own[2], weight_g: x.own[3] } },
+      feePreview: [{ sku: "VF-1", store: "DE", fnsku: "X1", longest: x.amz[0], median: x.amz[1], shortest: x.amz[2], dim_unit: "cm", weight: x.amz[3], weight_unit: "grams" }],
+      unitsShipped: { "X1|DE": 500 },
+    });
+    assert.equal(detectCases(d).filter((c) => c.type === "fee").length, 0, JSON.stringify(x));
+  }
+  assert.equal(feeStep([30.7, 26.2, 6.6], 1150).label, feeStep([30.7, 26.2, 6.6], 1210).label);
 });
 
 test("Gebühr pro Bestellung: Ausreißer über dem üblichen Satz werden ein Fall", () => {
@@ -184,4 +199,28 @@ test("Gebühr pro Bestellung ist standardmäßig aus", () => {
 test("Rücksendung: reine Versandkosten-Erstattung (Artikelbetrag 0) ist kein Fall", () => {
   const d = base({ today: "2026-12-17", refunds: [{ day: "2026-10-01", order_id: "404-1", sku: "VF-1", qty: 1, amount: 0, currency: "EUR", mp: "IT" }] });
   assert.equal(detectCases(d).filter((x) => x.type === "return").length, 0);
+});
+
+test("Lagerschaden: Erstattung am selben Tag wird dem richtigen Ereignis zugeordnet (Fall vom 17.12.2026)", () => {
+  const ev = (day) => ({ day, fnsku: "X1", sku: "VF-1", reason: "E", qty: -1, region: "EU" });
+  const d = base({
+    today: "2026-11-30",
+    ledgerAdj: [ev("2026-10-20"), ev("2026-10-22"), ev("2026-11-11")],
+    reimbursements: [
+      { reason: "Damaged_Warehouse", fnsku: "X1", day: "2026-10-20", qty_total: 1, currency: "EUR" },
+      { reason: "Damaged_Warehouse", fnsku: "X1", day: "2026-11-11", qty_total: 1, currency: "EUR" },
+      { reason: "Damaged_Warehouse", fnsku: "X1", day: "2026-03-01", qty_total: 5, currency: "EUR" },
+    ],
+  });
+  const c = detectCases(d).filter((x) => x.type === "damaged");
+  assert.equal(c.length, 1);
+  assert.equal(c[0].qty, 1);
+  assert.equal(c[0].details.events[0].day, "2026-10-22", "alte Erstattungen aus dem Maerz decken keine Oktober-Schaeden");
+});
+
+test("Standard: Fälle unter 10 Euro werden nicht angelegt", () => {
+  const d = base({ ledgerAdj: [{ day: "2026-11-01", fnsku: "X1", sku: "VF-1", reason: "M", qty: -2, region: "EU" }] });
+  assert.equal(detectAll(d).length, 0, "2 x 4 EUR = 8 EUR");
+  d.ledgerAdj[0].qty = -3;
+  assert.equal(detectAll(d).length, 1, "3 x 4 EUR = 12 EUR");
 });

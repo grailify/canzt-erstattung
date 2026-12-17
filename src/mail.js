@@ -25,10 +25,10 @@ export async function sendMail(env, subject, html) {
 // Was gehoert in die Freitags-Mail? Nur wenn etwas zu tun ist.
 export async function digestContent(env) {
   const t = today();
-  const neu = await all(env, "SELECT * FROM cases WHERE status = 'neu' AND notified = 0 AND demo = 0 ORDER BY deadline");
+  const neu = await all(env, "SELECT * FROM cases WHERE status = 'neu' AND notified = 0 AND demo = 0 AND amount_eur >= ? ORDER BY deadline", Number(env.MAIL_MIN_EUR || 10));
   const eilig = await all(env, "SELECT * FROM cases WHERE status IN ('neu','freigegeben') AND deadline IS NOT NULL AND demo = 0 ORDER BY deadline")
-    .then((r) => r.filter((c) => daysBetween(t, c.deadline) <= 14));
-  const ohneBelege = await all(env, `SELECT c.* FROM cases c WHERE c.type = 'inbound' AND c.status IN ('neu','freigegeben') AND c.demo = 0
+    .then((r) => r.filter((c) => daysBetween(t, c.deadline) <= 14 && (c.amount_eur || 0) >= Number(env.MAIL_MIN_EUR || 10)));
+  const ohneBelege = await all(env, `SELECT c.* FROM cases c WHERE c.type = 'inbound' AND c.status IN ('neu','freigegeben') AND c.demo = 0 AND c.amount_eur >= 10
       AND (NOT EXISTS (SELECT 1 FROM documents d WHERE d.shipment_id = c.ref AND d.kind = 'pod')
         OR NOT EXISTS (SELECT 1 FROM invoice_shipments i WHERE i.shipment_id = c.ref))`);
   const rueckfragen = await all(env, "SELECT * FROM cases WHERE status = 'rueckfrage' AND demo = 0");
