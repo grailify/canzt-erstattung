@@ -62,6 +62,9 @@ test("Inbound: Fehlmenge bei geschlossener Sendung", () => {
   assert.equal(c[0].qty, 24);
   assert.equal(c[0].amount_eur, 96);
   assert.equal(c[0].details.over.length, 1);
+  assert.equal(c[0].deadline, null, "ohne Erstelldatum keine erfundene Frist");
+  const d2 = base({ shipments: [{ id: "FBA15Y", name: "FBA STA (16.09.2026 10:15)-WRO5", status: "CLOSED", first_seen: "2026-12-16T00:00:00Z", mp: "DE", items: [{ sku: "VF-1", shipped: 10, received: 5 }] }] });
+  assert.equal(detectCases(d2)[0].opens, "2026-09-16");
 });
 
 test("Inbound: von Helium 10 bereits eingereichte Sendung wird ausgelassen", () => {
@@ -82,11 +85,13 @@ test("Zu niedrige Erstattung gegenüber Einstandskosten (inkl. GBP-Umrechnung)",
 test("Gebühr: Amazon misst größer als tatsächlich", () => {
   const d = base({
     feePreview: [{ sku: "VF-1", store: "DE", fnsku: "X1", longest: 24.1, median: 7.2, shortest: 7.0, dim_unit: "centimeters", weight: 0.52, weight_unit: "kilograms", fee: 4.21, currency: "EUR" }],
-    unitsShipped: { "X1|DE": 140 },
+    unitsShipped: { "X1|DE": 140, "X1|FR": 60 },
   });
+  d.feePreview.push({ ...d.feePreview[0], store: "FR" });
   const c = detectCases(d).filter((x) => x.type === "fee");
-  assert.equal(c.length, 1);
-  assert.equal(c[0].amount_eur, 29.4);
+  assert.equal(c.length, 1, "ein Fall je SKU und Region");
+  assert.equal(c[0].qty, 200);
+  assert.deepEqual(c[0].details.marketplaces, ["DE", "FR"]);
 });
 
 test("Gebühr: ohne Maße wird nur das Gewicht geprüft", () => {

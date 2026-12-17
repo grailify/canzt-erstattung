@@ -131,13 +131,17 @@ function inboundCases(d, rules) {
       const c = d.products[it.sku]?.cogs_eur;
       if (c) amount += c * it.missing; else priced = false;
     }
-    const base = (s.closed_seen || s.first_seen).slice(0, 10);
+    // Amazon nennt Sendungen meist "FBA STA (16.12.2026 10:15)-WRO5" – daraus das Erstelldatum
+    const m = String(s.name || "").match(/(\d{1,2})[./](\d{1,2})[./](\d{4})/);
+    const created = m ? (String(s.name).includes(".") && !String(s.name).includes("/") ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`) : null;
+    const base = created || (s.closed_seen || s.first_seen).slice(0, 10);
     out.push({
       key: `inbound|${s.id}`, type: "inbound", region: s.mp === "UK" ? "UK" : "EU", mp: s.mp || "DE", ref: s.id,
       sku: short.length === 1 ? short[0].sku : null, fnsku: short.length === 1 ? short[0].fnsku : null, asin: null,
       title: s.name || s.id, qty, amount_eur: priced || amount ? round2(amount) : null, currency: "EUR",
-      opens: base, deadline: addDays(base, rules.inboundWindowDays),
-      details: { shipment: s.id, status: s.status, fc: s.fc, short, over, needs_docs: ["pod", "invoice"] },
+      opens: base, deadline: created ? addDays(created, rules.inboundWindowDays) : null,
+      details: { shipment: s.id, status: s.status, fc: s.fc, created, short, over, needs_docs: ["pod", "invoice"],
+        deadline_note: created ? null : "Erstelldatum der Sendung unbekannt – Frist in Seller Central prüfen" },
     });
   }
   return out;
@@ -167,31 +171,43 @@ function gapCases(d, rules) {
 const toCm = (v, unit) => (/inch/i.test(unit || "") ? v * 2.54 : /^mm|millim/i.test(unit || "") ? v / 10 : v);
 const toG = (v, unit) => (/pound|lb/i.test(unit || "") ? v * 453.592 : /ounce|oz/i.test(unit || "") ? v * 28.3495 : /^kg|kilo/i.test(unit || "") ? v * 1000 : v);
 
-// Gebuehren: Amazon hat das Produkt groesser/schwerer vermessen als es ist
+// Gebuehren: Amazon hat das Produkt groesser/schwerer vermessen als es ist.
+// Amazon misst einmal pro Lagernetz (EU bzw. UK) – daher ein Fall je SKU und Region, nicht je Marktplatz.
 function feeCases(d, rules) {
-  const out = [];
+  const byKey = new Map();
   for (const f of d.feePreview) {
     const p = d.products[f.sku];
     if (!p || !p.weight_g) continue; // Masse sind optional: ohne Masse wird nur das Gewicht geprueft
     const own = p.len_cm ? [p.len_cm, p.wid_cm || 0, p.hei_cm || 0].sort((a, b) => b - a) : [];
-    const amz = [f.longest, f.median, f.shortest].map((v) => toCm(v || 0, f.dim_unit));
+    const amz = [f.longest, f.median, f.shortest].map((v) => toCm(v || 0, f.dim_unit)).sort((a, b) => b - a);
     const wAmz = toG(f.weight || 0, f.weight_unit);
     const tooBig = amz.some((v, i) => own[i] && v > own[i] * (1 + rules.dimTolerancePct / 100));
     const tooHeavy = wAmz > p.weight_g + rules.weightToleranceG;
     if (!tooBig && !tooHeavy) continue;
     const country = f.store;
+    const region = country === "UK" ? "UK" : "EU";
     const units = d.unitsShipped[`${f.fnsku}|${country === "UK" ? "GB" : country}`] || 0;
-    const ownFee = p.own_fee ? Number(p.own_fee[country] ?? p.own_fee.default) : null;
+    const rawFee = p.own_fee ? (p.own_fee[country] ?? p.own_fee.default) : null;
+    const ownFee = rawFee != null && rawFee !== "" ? Number(rawFee) : null;
     const amount = ownFee != null && f.fee ? round2(Math.max(0, toEur(f.fee - ownFee, f.currency, rules)) * units) : null;
-    out.push({
-      key: `fee|${country}|${f.sku}`, type: "fee", region: country === "UK" ? "UK" : "EU", mp: country, ref: f.sku,
+    const k = `fee|${region}|${f.sku}`;
+    const prev = byKey.get(k);
+    if (prev) {
+      prev.qty += units;
+      if (amount != null) prev.amount_eur = round2((prev.amount_eur || 0) + amount);
+      prev.details.units_90d = prev.qty;
+      prev.details.marketplaces.push(country);
+      continue;
+    }
+    byKey.set(k, {
+      key: k, type: "fee", region, mp: region === "UK" ? "UK" : "DE", ref: f.sku,
       sku: f.sku, fnsku: f.fnsku, asin: f.asin, title: f.title, qty: units, amount_eur: amount, currency: "EUR",
       opens: d.today, deadline: null,
-      details: { amazon: { dims_cm: amz.map(round2), weight_g: Math.round(wAmz), size_tier: f.size_tier, fee: f.fee, currency: f.currency },
-        own: { dims_cm: own, weight_g: p.weight_g, fee: ownFee }, units_90d: units },
+      details: { amazon: { dims_cm: amz.map(round2), weight_g: Math.round(wAmz), size_tier: f.size_tier, fee: f.fee || null, currency: f.currency },
+        own: { dims_cm: own, weight_g: p.weight_g, fee: ownFee }, units_90d: units, marketplaces: [country], too_big: tooBig, too_heavy: tooHeavy },
     });
   }
-  return out;
+  return [...byKey.values()];
 }
 
 // Gebuehr pro Bestellung: hoeher als der uebliche Satz (haeufigster Wert) derselben SKU im selben Marktplatz und Monat

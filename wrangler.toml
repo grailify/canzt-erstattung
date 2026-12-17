@@ -3,10 +3,10 @@ name = "canzt-erstattung"
 main = "src/index.js"
 compatibility_date = "2026-09-01"
 
-# Freitag 05:00 UTC (= 06:00 Uhr deutscher Winterzeit) startet der Wochenlauf.
+# Freitag (FRI – bei Cloudflare ist 5 = Donnerstag!) 05:00 UTC (= 06:00 Uhr deutscher Winterzeit) startet der Wochenlauf.
 # Alle 10 Minuten wird ein laufender Abruf weiterbearbeitet (Amazon erlaubt nur wenige Berichte pro Minute).
 [triggers]
-crons = ["0 5 * * 5", "*/10 * * * *"]
+crons = ["0 5 * * FRI", "*/10 * * * *"]
 
 # Rechenzeit pro Aufruf (nur im Tarif Workers Paid wirksam)
 # Protokolle im Cloudflare-Dashboard (Workers → canzt-erstattung → Beobachtbarkeit)

@@ -196,7 +196,7 @@ async function ingest(env, job, rows) {
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         r.sku, store, r.fnsku || null, r.asin || null, (r.productname || "").slice(0, 200), num(r.longestside), num(r.medianside), num(r.shortestside),
         r.unitofdimension || null, num(r.itempackageweight), r.unitofweight || null, r.productsizetier || null,
-        num(r.expectedfulfillmentfeeperunit || r.expectedfbafeeperunit), r.currency || null, now());
+        num(r.expectedfulfillmentfeeperunit || r.expecteddomesticfulfilmentfeeperunit || r.expecteddomesticfulfillmentfeeperunit || r.expectedfbafeeperunit), r.currency || null, now());
     }
   }
   await batchRun(env, st);

@@ -293,7 +293,7 @@ export default {
   async scheduled(event, env, ctx) {
     await ensureSchema(env);
     const job = async () => {
-      if (event.cron === "0 5 * * 5") {
+      if (event.cron === "0 5 * * FRI") {
         if (!spapiConfigured(env)) { await log(env, "warnung", "Freitagslauf übersprungen: Amazon-Zugangsdaten fehlen."); return; }
         await startRun(env, "Freitag");
       }

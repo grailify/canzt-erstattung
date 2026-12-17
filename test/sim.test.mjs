@@ -100,7 +100,7 @@ test("Einstandskosten per CSV", async () => {
 });
 
 test("Freitagslauf: Berichte abholen, Fälle erkennen, Mail senden", async () => {
-  await fetch(W + "/__scheduled?cron=" + encodeURIComponent("0 5 * * 5"));
+  await fetch(W + "/__scheduled?cron=" + encodeURIComponent("0 5 * * FRI"));
   let s;
   for (let i = 0; i < 40; i++) {
     s = await get("/api/status");
