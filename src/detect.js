@@ -56,7 +56,16 @@ function warehouseCases(kind, d, rules) {
     // Gutschriften: Erstattungen (und bei Verlust Funde) – nur solche, die nicht vor dem Ereignis liegen.
     const credits = [...(g.credits || []), ...(g.found || [])].map((c) => ({ ...c })).sort((a, b) => a.day.localeCompare(b.day));
     const near = (a, b) => Math.abs(daysBetween(a, b)) <= 3;
+    let lostPool = 0;
+    if (kind === "lost") {
+      // Amazon verrechnet bei Verlusten alle Funde und Erstattungen derselben FNSKU miteinander – egal ob
+      // vorher oder nachher gefunden (Lagerbestandsbuch Okt. 2026: 78 gefunden, 43 verloren = kein Anspruch).
+      // Daher hier saldieren: zuerst die aeltesten Verluste ausgleichen.
+      lostPool = credits.reduce((a, c) => a + c.qty, 0);
+      for (const c of credits) c.qty = 0;
+    }
     const rest = g.events.map((e) => ({ ...e, left: e.qty }));
+    if (kind === "lost") for (const e of rest) { const t = Math.min(lostPool, e.left); lostPool -= t; e.left -= t; }
     // 1. Runde: Gutschrift am selben Tag (+/- 3 Tage) – so bucht Amazon Lagerschaeden meist
     for (const e of rest) for (const c of credits) {
       if (!e.left) break;

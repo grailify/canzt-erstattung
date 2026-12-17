@@ -231,3 +231,15 @@ test("Inbound: Sendungsdatum im Namen ist Tag/Monat/Jahr", () => {
   assert.equal(detectCases(mk("FBA STA (02/03/2026 10:04)-LBA4"))[0].opens, "2026-03-02");
   assert.equal(detectCases(mk("FBA STA (16.09.2026 10:15)-WRO5"))[0].opens, "2026-09-16");
 });
+
+test("Lagerverlust: Funde vor dem Verlust zählen auch (Fall Reiniger Set, Okt. 2026)", () => {
+  const d = base({
+    today: "2026-12-17",
+    ledgerAdj: [
+      { day: "2026-10-12", fnsku: "X1", sku: "VF-1", reason: "F", qty: 48, region: "EU" },
+      { day: "2026-10-23", fnsku: "X1", sku: "VF-1", reason: "M", qty: -43, region: "EU" },
+      { day: "2026-10-28", fnsku: "X1", sku: "VF-1", reason: "F", qty: 24, region: "EU" },
+    ],
+  });
+  assert.equal(detectCases(d).filter((x) => x.type === "lost").length, 0);
+});
