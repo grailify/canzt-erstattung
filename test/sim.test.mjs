@@ -112,14 +112,14 @@ test("Freitagslauf: Berichte abholen, Fälle erkennen, Mail senden", async () =>
   assert.equal(s.run.fehler.length, 0, s.run.fehler.join("\n"));
   const { cases } = await get("/api/cases?group=offen");
   const types = cases.map((c) => c.type).sort();
-  assert.deepEqual(types, ["feeorder", "inbound", "lost"], JSON.stringify(cases.map((c) => [c.type, c.amount_eur])));
+  assert.deepEqual(types, ["inbound", "lost"], JSON.stringify(cases.map((c) => [c.type, c.amount_eur])));
   const inbound = cases.find((c) => c.type === "inbound");
   assert.equal(inbound.qty, 19, "5 Einheiten sind schon als Lost_Inbound erstattet");
   assert.equal(inbound.amount_eur, 74.1);
   assert.match(inbound.submit.text, /FBA15TEST01/);
   const mail = calls.find((c) => c.path === "/resend");
   assert.ok(mail, "Freitags-Mail verschickt");
-  assert.match(JSON.parse(mail.body).subject, /3 neue Fälle/);
+  assert.match(JSON.parse(mail.body).subject, /2 neue Fälle/);
   // Berichte wurden fuer DE und UK in 30-Tage-Fenstern angefordert
   assert.ok(calls.filter((c) => c.path === "/reports/2021-06-30/reports" && c.method === "POST").length >= 10);
 });

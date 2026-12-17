@@ -15,7 +15,11 @@ export const DEFAULT_RULES = {
   weightToleranceG: 20,
   feeOrderWindowDays: 90,   // Gebuehren-Faelle: Bestellungen der letzten 90 Tage
   feeOrderTolerance: 0.05,  // Abweichung vom ueblichen Satz, ab der eine Bestellung zaehlt
-  feeOrderMinOrders: 5,     // so viele Bestellungen braucht ein Monat, um den ueblichen Satz zu bestimmen
+  feeOrderMinOrders: 5,
+  // Aus: Abweichungen pro Bestellung entstehen meist durch das Lieferland (z. B. Amazon.de-Bestellungen nach
+  // Oesterreich kosten mehr). Ohne Lieferland (Kundendaten, die wir bewusst nicht abrufen) sind das keine
+  // belastbaren Faelle. Geprueft am 17.12.2026 an Stichproben in Seller Central.
+  feeOrderEnabled: false,     // so viele Bestellungen braucht ein Monat, um den ueblichen Satz zu bestimmen
   lostCodes: ["M"],
   foundCodes: ["F"],
   damagedCodes: ["6", "E"],
@@ -276,7 +280,7 @@ export function detectCases(d, rulesIn) {
   const rules = mergeRules(rulesIn);
   const all = [
     ...warehouseCases("lost", d, rules), ...warehouseCases("damaged", d, rules),
-    ...returnCases(d, rules), ...inboundCases(d, rules), ...gapCases(d, rules), ...feeCases(d, rules), ...orderFeeCases(d, rules),
+    ...returnCases(d, rules), ...inboundCases(d, rules), ...gapCases(d, rules), ...feeCases(d, rules), ...(rules.feeOrderEnabled ? orderFeeCases(d, rules) : []),
   ];
   const ext = d.externalRefs || new Set();
   return all.filter((c) => {

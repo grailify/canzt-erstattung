@@ -109,7 +109,7 @@ test("Gebühr pro Bestellung: Ausreißer über dem üblichen Satz werden ein Fal
   for (let i = 0; i < 6; i++) rows.push({ day: "2026-12-0" + (i + 1), order_id: "407-" + i, sku: "VF-1", mp: "IT", qty: 1, fee_unit: 3.76, currency: "EUR" });
   rows.push({ day: "2026-12-08", order_id: "407-X", sku: "VF-1", mp: "IT", qty: 2, fee_unit: 6.95, currency: "EUR" });
   rows.push({ day: "2026-12-09", order_id: "407-Y", sku: "VF-1", mp: "IT", qty: 1, fee_unit: 3.79, currency: "EUR" }); // innerhalb Toleranz
-  const c = detectCases(base({ orderFees: rows })).filter((x) => x.type === "feeorder");
+  const c = detectCases(base({ orderFees: rows }), { feeOrderEnabled: true }).filter((x) => x.type === "feeorder");
   assert.equal(c.length, 1);
   assert.equal(c[0].details.usual_fee, 3.76);
   assert.deepEqual(c[0].details.orders.map((o) => o.order_id), ["407-X"]);
@@ -174,4 +174,9 @@ test("Inbound: bereits erstattete Einheiten zaehlen nicht als fehlend", () => {
   const c = detectCases(d).filter((x) => x.type === "inbound");
   assert.equal(c.length, 1);
   assert.equal(c[0].qty, 21, "80 fehlend minus 59 nach Sendungsdatum erstattet (die Januar-Erstattung zaehlt nicht)");
+});
+
+test("Gebühr pro Bestellung ist standardmäßig aus", () => {
+  const rows = Array.from({ length: 10 }, (_, i) => ({ order_id: "O" + i, day: "2026-11-0" + (i % 9 + 1), sku: "VF-1", mp: "DE", qty: 1, fee_unit: i < 2 ? 3.82 : 3.36, currency: "EUR" }));
+  assert.equal(detectCases(base({ orderFees: rows })).filter((x) => x.type === "feeorder").length, 0);
 });
