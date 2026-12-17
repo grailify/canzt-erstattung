@@ -26,9 +26,9 @@ const STEPS = {
     "Bestellnummer eintragen, den Text unten einfügen und absenden.",
   ],
   inbound: [
-    "Seller Central öffnen (Link unten) → „Lagerbestand“ → „Sendungen verwalten“.",
-    "Die Sendung mit der ID aus diesem Fall öffnen → Reiter „Abgleichen“ (engl. „Reconcile“).",
-    "Bei den fehlenden Artikeln „Fehlt – bitte nachforschen“ wählen, Zustellnachweis und Rechnung hochladen (Download-Links unten) und den Text unten in das Kommentarfeld einfügen.",
+    "Link unten öffnen: Er führt direkt zur Sendungsübersicht, Reiter „Inhalte“.",
+    "Zuerst prüfen: Nur weitermachen, wenn in der Spalte „Abweichung“ noch eine negative Zahl steht und beim Status nicht schon „Fall übermittelt“ (bzw. bei Helium 10 noch nichts läuft). Steht dort 0, im Tool „Kein Fall“ wählen.",
+    "Bei den fehlenden Artikeln das Problem melden (Nachforschung anfordern), Zustellnachweis und Rechnung hochladen (Download-Links unten) und den Text unten einfügen. Die Stückzahl aus Seller Central nehmen, falls sie von diesem Fall abweicht.",
   ],
   gap: [
     "Seller Central öffnen (Link unten) → „Hilfe“ → „Support erhalten“.",
@@ -51,7 +51,7 @@ const scBase = (c, env) => (MARKETPLACES[c.mp]?.sc || env?.SELLER_CENTRAL || "ht
 
 export function submitInfo(c, env) {
   const base = scBase(c, env);
-  const url = c.type === "inbound" ? `${base}/fba/inbound-queue/index.html` : base + SUPPORT;
+  const url = c.type === "inbound" ? `${base}/fba/inbound-shipment/summary/${encodeURIComponent(c.ref)}/contents` : base + SUPPORT;
   return { url, steps: STEPS[c.type] || STEPS.lost, text: claimText(c) };
 }
 

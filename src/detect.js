@@ -150,32 +150,70 @@ function shipmentCreated(s) {
   return `${m[3]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-function inboundCases(d, rules) {
-  const out = [];
-  const paid = new Map(); // fnsku -> [{day, qty}]
+// Britische Logistikzentren (Kuerzel-Anfang). Alles andere zaehlt zum EU-Netz.
+const UK_FC = /^(BHX|BRS|CWL|DSA|EDI|EMA|EUK|GLA|LBA|LCY|LTN|MAN|MME|NCL|XUK)/i;
+const shipRegion = (s) => (UK_FC.test(String(s.fc || "")) || UK_FC.test(String(s.name || "").split("-").pop() || "") || s.mp === "UK" ? "UK" : "EU");
+
+// Inbound-Erstattungen nennen keine Sendung, aber Amazon erstattet pro Fall (case-id) – meist eine Sendung.
+// Ein Fall wird der Sendung zugeordnet, bei der ALLE seine Artikel fehlen (Beispiel: Fall 13221695222 =
+// FBA15LYM6Y69 laut Seller Central, 17.12.2026). Faelle ohne passende Sendung werden nicht verrechnet;
+// deshalb zeigt jeder Inbound-Fall den Link zur Sendungsuebersicht, wo Amazons eigene Abweichung steht.
+function assignInboundReimbursements(d, ships) {
+  const fnskuOf = (it) => it.fnsku || (d.fnskuBySku || {})[it.sku];
+  const rest = new Map(); // shipmentId -> Map(fnsku -> fehlend)
+  for (const s of ships) {
+    const m = new Map();
+    for (const it of s.items || []) { const diff = (it.shipped || 0) - (it.received || 0); if (diff > 0) m.set(fnskuOf(it), (m.get(fnskuOf(it)) || 0) + diff); }
+    rest.set(s.id, m);
+  }
+  const groups = new Map();
   for (const r of d.reimbursements || []) {
     if (!/inbound/i.test(String(r.reason || "")) || !r.fnsku) continue;
-    if (!paid.has(r.fnsku)) paid.set(r.fnsku, []);
-    paid.get(r.fnsku).push({ day: r.day, qty: r.qty_total || 0 });
+    const k = r.case_id || r.id;
+    const g = groups.get(k) || { key: k, day: r.day, region: r.currency === "GBP" ? "UK" : "EU", items: new Map() };
+    if (r.day < g.day) g.day = r.day;
+    g.items.set(r.fnsku, (g.items.get(r.fnsku) || 0) + (r.qty_total || 0));
+    groups.set(k, g);
   }
-  for (const list of paid.values()) list.sort((a, b) => a.day.localeCompare(b.day));
+  const paid = new Map(); // shipmentId -> Map(fnsku -> erstattet)
+  for (const g of [...groups.values()].sort((a, b) => a.day.localeCompare(b.day))) {
+    let best = null;
+    for (const s of ships) {
+      if (shipRegion(s) !== g.region) continue;
+      const created = shipmentCreated(s); // ohne Datum im Namen nicht ausschliessen (first_seen = erster Abruf)
+      if (created && created > g.day) continue;
+      const m = rest.get(s.id);
+      if (![...g.items.keys()].every((f) => (m.get(f) || 0) > 0)) continue;
+      const exact = m.size === g.items.size ? 1 : 0;
+      const fits = [...g.items].filter(([f, q]) => (m.get(f) || 0) >= q).length;
+      const score = [exact, fits, created || ""];
+      if (!best || score[0] > best.score[0] || (score[0] === best.score[0] && (score[1] > best.score[1] || (score[1] === best.score[1] && score[2] > best.score[2])))) best = { s, score };
+    }
+    if (!best) continue;
+    const m = rest.get(best.s.id);
+    const p = paid.get(best.s.id) || new Map();
+    for (const [f, q] of g.items) { const t = Math.min(q, m.get(f) || 0); m.set(f, (m.get(f) || 0) - t); p.set(f, (p.get(f) || 0) + t); }
+    paid.set(best.s.id, p);
+  }
+  return paid;
+}
+
+function inboundCases(d, rules) {
+  const out = [];
   const fnskuOf = (it) => it.fnsku || (d.fnskuBySku || {})[it.sku];
-  const ships = [...d.shipments].sort((a, b) => String(shipmentCreated(a) || a.first_seen).localeCompare(String(shipmentCreated(b) || b.first_seen)));
+  const ships = d.shipments.filter((s) => s.status !== "CANCELLED" && s.status !== "DELETED");
+  const paidBy = assignInboundReimbursements(d, ships);
   for (const s of ships) {
     const done = s.status === "CLOSED" || (["RECEIVING", "CHECKED_IN", "DELIVERED"].includes(s.status) && daysBetween(s.first_seen.slice(0, 10), d.today) >= rules.inboundWaitDays);
     if (!done) continue;
     const short = [], over = [];
+    const paid = new Map(paidBy.get(s.id) || []);
     for (let it of s.items || []) {
       let diff = (it.shipped || 0) - (it.received || 0);
       if (diff > 0) {
-        const since = shipmentCreated(s) || "0000";
-        let covered = 0;
-        for (const p of paid.get(fnskuOf(it)) || []) {
-          if (diff - covered <= 0) break;
-          if (p.day < since || p.qty <= 0) continue;
-          const take = Math.min(p.qty, diff - covered);
-          p.qty -= take; covered += take;
-        }
+        const f = fnskuOf(it);
+        const covered = Math.min(diff, paid.get(f) || 0);
+        paid.set(f, (paid.get(f) || 0) - covered);
         if (covered) it = { ...it, reimbursed: covered };
         diff -= covered;
       }

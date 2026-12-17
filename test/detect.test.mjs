@@ -149,7 +149,7 @@ test("Antragstexte sind Englisch und enthalten die Referenzen", () => {
   assert.match(t, /Shipment FBA15X/);
   assert.match(t, /missing 24/);
   const s = submitInfo(c, {});
-  assert.match(s.url, /sellercentral\.amazon\.de\/fba\/inbound-queue/);
+  assert.match(s.url, /sellercentral\.amazon\.de\/fba\/inbound-shipment\/summary\/FBA15\w+\/contents/);
   assert.ok(s.steps.length >= 3);
   assert.match(submitInfo({ type: "fee", mp: "UK", details: { amazon: {}, own: {} } }, {}).url, /amazon\.co\.uk/);
 });
@@ -184,7 +184,7 @@ test("Inbound: bereits erstattete Einheiten zaehlen nicht als fehlend", () => {
   const d = base({
     shipments: [{ id: "FBA15Z", name: "FBA STA (25.06.2026 10:15)-DTM2", status: "CLOSED", first_seen: "2026-12-16T00:00:00Z", mp: "DE",
       items: [{ sku: "VF-1", fnsku: "X1", shipped: 100, received: 20 }] }],
-    reimbursements: [{ reason: "Lost_Inbound", fnsku: "X1", day: "2026-09-01", qty_total: 59 }, { reason: "Lost_Inbound", fnsku: "X1", day: "2026-01-01", qty_total: 50 }],
+    reimbursements: [{ reason: "Lost_Inbound", case_id: "C2", fnsku: "X1", day: "2026-09-01", qty_total: 59 }, { reason: "Lost_Inbound", case_id: "C1", fnsku: "X1", day: "2026-01-01", qty_total: 50 }],
   });
   const c = detectCases(d).filter((x) => x.type === "inbound");
   assert.equal(c.length, 1);
@@ -242,4 +242,30 @@ test("Lagerverlust: Funde vor dem Verlust zählen auch (Fall Reiniger Set, Okt. 
     ],
   });
   assert.equal(detectCases(d).filter((x) => x.type === "lost").length, 0);
+});
+
+test("Inbound: Amazon-Fall wird der passenden Sendung zugeordnet (FBA15LYM6Y69, Fall 13221695222)", () => {
+  const items = (a) => a.map(([sku, fnsku, shipped, received]) => ({ sku, fnsku, shipped, received }));
+  const d = base({
+    today: "2026-12-17",
+    products: { A: { cogs_eur: 1.39 }, B: { cogs_eur: 1.45 }, H: { cogs_eur: 2.04 } },
+    shipments: [
+      { id: "FBA15LSMX8NY", name: "FBA STA (18/05/2026 07:00)-HAJ1", status: "CLOSED", first_seen: "2026-12-16T00:00:00Z", mp: "DE", items: items([["H", "XH", 100, 85]]) },
+      { id: "FBA15LYM6Y69", name: "FBA STA (25/06/2026 07:48)-BER8", status: "CLOSED", first_seen: "2026-12-16T00:00:00Z", mp: "DE",
+        items: items([["A", "XA", 300, 296], ["B", "XB", 864, 863], ["H", "XH", 2304, 2229]]) },
+    ],
+    reimbursements: [
+      // Fall fuer eine andere (aeltere, hier nicht vorhandene) Sendung – darf nichts verrechnen
+      { reason: "Lost_Inbound", case_id: "13085898452", day: "2026-07-25", fnsku: "XH", qty_total: 45, currency: "EUR" },
+      { reason: "Lost_Inbound", case_id: "13085898452", day: "2026-07-25", fnsku: "XW", qty_total: 47, currency: "EUR" },
+      // Fall zu FBA15LSMX8NY
+      { reason: "Lost_Inbound", case_id: "12961530602", day: "2026-07-12", fnsku: "XH", qty_total: 15, currency: "EUR" },
+      // Fall zu FBA15LYM6Y69
+      { reason: "Lost_Inbound", case_id: "13221695222", day: "2026-09-01", fnsku: "XA", qty_total: 4, currency: "EUR" },
+      { reason: "Lost_Inbound", case_id: "13221695222", day: "2026-09-01", fnsku: "XB", qty_total: 1, currency: "EUR" },
+      { reason: "Lost_Inbound", case_id: "13221695222", day: "2026-09-01", fnsku: "XH", qty_total: 55, currency: "EUR" },
+    ],
+  });
+  const c = detectCases(d).filter((x) => x.type === "inbound");
+  assert.deepEqual(c.map((x) => [x.ref, x.qty]), [["FBA15LYM6Y69", 20]]);
 });
