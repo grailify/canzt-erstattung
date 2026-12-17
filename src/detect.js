@@ -131,10 +131,14 @@ function returnCases(d, rules) {
 // Amazon nennt in Inbound-Erstattungen keine Sendungsnummer. Daher werden bereits gezahlte Lost_Inbound-
 // Einheiten je FNSKU der Reihe nach (aelteste Sendung zuerst) auf fehlende Einheiten verrechnet.
 function shipmentCreated(s) {
+  // Amazon schreibt im EU-Konto Tag/Monat/Jahr, z. B. "FBA STA (25/06/2026 08:06)-HAJ1" (geprueft 17.12.2026).
+  // Nur wenn die zweite Zahl > 12 ist, ist es eindeutig Monat/Tag.
   const m = String(s.name || "").match(/(\d{1,2})[./](\d{1,2})[./](\d{4})/);
   if (!m) return null;
-  const dotted = String(s.name).includes(".") && !String(s.name).includes("/");
-  return dotted ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+  let [a, b] = [Number(m[1]), Number(m[2])];
+  const [day, month] = b > 12 ? [b, a] : [a, b];
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return `${m[3]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 function inboundCases(d, rules) {

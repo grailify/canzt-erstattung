@@ -224,3 +224,10 @@ test("Standard: Fälle unter 10 Euro werden nicht angelegt", () => {
   d.ledgerAdj[0].qty = -3;
   assert.equal(detectAll(d).length, 1, "3 x 4 EUR = 12 EUR");
 });
+
+test("Inbound: Sendungsdatum im Namen ist Tag/Monat/Jahr", () => {
+  const mk = (name) => base({ shipments: [{ id: "FBA15Q", name, status: "CLOSED", first_seen: "2026-12-16T00:00:00Z", mp: "DE", items: [{ sku: "VF-1", shipped: 10, received: 5 }] }] });
+  assert.equal(detectCases(mk("FBA STA (25/06/2026 08:06)-HAJ1"))[0].opens, "2026-06-25");
+  assert.equal(detectCases(mk("FBA STA (02/03/2026 10:04)-LBA4"))[0].opens, "2026-03-02");
+  assert.equal(detectCases(mk("FBA STA (16.09.2026 10:15)-WRO5"))[0].opens, "2026-09-16");
+});
