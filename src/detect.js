@@ -113,14 +113,44 @@ function returnCases(d, rules) {
 }
 
 // Inbound: weniger angekommen als verschickt
+// Amazon nennt in Inbound-Erstattungen keine Sendungsnummer. Daher werden bereits gezahlte Lost_Inbound-
+// Einheiten je FNSKU der Reihe nach (aelteste Sendung zuerst) auf fehlende Einheiten verrechnet.
+function shipmentCreated(s) {
+  const m = String(s.name || "").match(/(\d{1,2})[./](\d{1,2})[./](\d{4})/);
+  if (!m) return null;
+  const dotted = String(s.name).includes(".") && !String(s.name).includes("/");
+  return dotted ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+}
+
 function inboundCases(d, rules) {
   const out = [];
-  for (const s of d.shipments) {
+  const paid = new Map(); // fnsku -> [{day, qty}]
+  for (const r of d.reimbursements || []) {
+    if (!/inbound/i.test(String(r.reason || "")) || !r.fnsku) continue;
+    if (!paid.has(r.fnsku)) paid.set(r.fnsku, []);
+    paid.get(r.fnsku).push({ day: r.day, qty: r.qty_total || 0 });
+  }
+  for (const list of paid.values()) list.sort((a, b) => a.day.localeCompare(b.day));
+  const fnskuOf = (it) => it.fnsku || (d.fnskuBySku || {})[it.sku];
+  const ships = [...d.shipments].sort((a, b) => String(shipmentCreated(a) || a.first_seen).localeCompare(String(shipmentCreated(b) || b.first_seen)));
+  for (const s of ships) {
     const done = s.status === "CLOSED" || (["RECEIVING", "CHECKED_IN", "DELIVERED"].includes(s.status) && daysBetween(s.first_seen.slice(0, 10), d.today) >= rules.inboundWaitDays);
     if (!done) continue;
     const short = [], over = [];
-    for (const it of s.items || []) {
-      const diff = (it.shipped || 0) - (it.received || 0);
+    for (let it of s.items || []) {
+      let diff = (it.shipped || 0) - (it.received || 0);
+      if (diff > 0) {
+        const since = shipmentCreated(s) || "0000";
+        let covered = 0;
+        for (const p of paid.get(fnskuOf(it)) || []) {
+          if (diff - covered <= 0) break;
+          if (p.day < since || p.qty <= 0) continue;
+          const take = Math.min(p.qty, diff - covered);
+          p.qty -= take; covered += take;
+        }
+        if (covered) it = { ...it, reimbursed: covered };
+        diff -= covered;
+      }
       if (diff > 0) short.push({ ...it, missing: diff });
       if (diff < 0) over.push({ ...it, extra: -diff });
     }
@@ -132,8 +162,7 @@ function inboundCases(d, rules) {
       if (c) amount += c * it.missing; else priced = false;
     }
     // Amazon nennt Sendungen meist "FBA STA (16.12.2026 10:15)-WRO5" – daraus das Erstelldatum
-    const m = String(s.name || "").match(/(\d{1,2})[./](\d{1,2})[./](\d{4})/);
-    const created = m ? (String(s.name).includes(".") && !String(s.name).includes("/") ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`) : null;
+    const created = shipmentCreated(s);
     const base = created || (s.closed_seen || s.first_seen).slice(0, 10);
     out.push({
       key: `inbound|${s.id}`, type: "inbound", region: s.mp === "UK" ? "UK" : "EU", mp: s.mp || "DE", ref: s.id,

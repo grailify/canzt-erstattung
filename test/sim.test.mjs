@@ -114,8 +114,8 @@ test("Freitagslauf: Berichte abholen, Fälle erkennen, Mail senden", async () =>
   const types = cases.map((c) => c.type).sort();
   assert.deepEqual(types, ["feeorder", "inbound", "lost"], JSON.stringify(cases.map((c) => [c.type, c.amount_eur])));
   const inbound = cases.find((c) => c.type === "inbound");
-  assert.equal(inbound.qty, 24);
-  assert.equal(inbound.amount_eur, 93.6);
+  assert.equal(inbound.qty, 19, "5 Einheiten sind schon als Lost_Inbound erstattet");
+  assert.equal(inbound.amount_eur, 74.1);
   assert.match(inbound.submit.text, /FBA15TEST01/);
   const mail = calls.find((c) => c.path === "/resend");
   assert.ok(mail, "Freitags-Mail verschickt");

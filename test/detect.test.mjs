@@ -164,3 +164,14 @@ test("Mail-Auswertung: Fall-ID und Ergebnis erkennen", () => {
   assert.equal(v.verdict, "bestaetigung");
   assert.equal(v.verify, "123456789");
 });
+
+test("Inbound: bereits erstattete Einheiten zaehlen nicht als fehlend", () => {
+  const d = base({
+    shipments: [{ id: "FBA15Z", name: "FBA STA (25.06.2026 10:15)-DTM2", status: "CLOSED", first_seen: "2026-12-16T00:00:00Z", mp: "DE",
+      items: [{ sku: "VF-1", fnsku: "X1", shipped: 100, received: 20 }] }],
+    reimbursements: [{ reason: "Lost_Inbound", fnsku: "X1", day: "2026-09-01", qty_total: 59 }, { reason: "Lost_Inbound", fnsku: "X1", day: "2026-01-01", qty_total: 50 }],
+  });
+  const c = detectCases(d).filter((x) => x.type === "inbound");
+  assert.equal(c.length, 1);
+  assert.equal(c[0].qty, 21, "80 fehlend minus 59 nach Sendungsdatum erstattet (die Januar-Erstattung zaehlt nicht)");
+});
